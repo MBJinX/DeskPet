@@ -1,35 +1,50 @@
-# 金克丝桌宠
+# DeskPet · 金克丝与 Clove
 
-这是独立的 Windows 桌宠工程。桌宠开发、图稿和构建产物都在本目录。角色图集及其绘图工具是从个人网站复制来的独立副本，两边的修改不会自动同步。
+**[下载 Windows x64 版](https://github.com/MBJinX/DeskPet/releases/latest/download/DeskPet-Windows-x64.zip)**　·　**[下载 Mac 版](https://github.com/MBJinX/DeskPet/releases/latest/download/DeskPet-macOS-universal.zip)**　·　[离线试玩](https://github.com/MBJinX/DeskPet/releases/latest/download/DeskPet-Offline.zip)　·　[全部版本](https://github.com/MBJinX/DeskPet/releases)
 
-## 打开已有版本
+![Clove 待机、捧脸微笑和指尖停蝶](docs/clove.webp)
 
-双击 [蓝发原版](local/jinx-desktop/Classic/JinxPet-Classic.exe)。再次打开会显示已运行的桌宠及其面板。右键桌宠可以切换站姿和坐姿、选择动作或退出。偏好和位置保存在 `%LOCALAPPDATA%\PixelJinxPet\classic.json`。
+## 在 Windows 上打开
 
-[使用说明](local/jinx-desktop/Classic/使用说明.txt) · [动作对照](local/jinx-desktop/Classic/Classic.gif) · [完整试用包](local/jinx-desktop/JinxPet-Classic.zip) · [平台调研](local/jinx-desktop/桌宠方案调研.md)
+1. 下载上面的 **Windows x64 版**。需要 64 位 Windows 和 .NET Framework 4.8。程序自带图集、缩略图和音效，平时使用无需 Python、Git 或联网。
+2. 如果旧版正在运行，先在托盘菜单里退出。右键新下载的 ZIP，选「全部解压」，放到一个固定的文件夹。
+3. 双击 **JinxPet48.exe**。右键人物，进入「角色与造型」选择 Clove 或金克丝。按住 Shift 单击人物也能依次换装。
 
-## 从哪里继续
+更新时把新版本解压到新目录，退出旧版后启动新版。位置和偏好保存在 `%LOCALAPPDATA%\PixelJinxPet\daily48.json`。找不到人物时单击系统托盘里的爱心。早期 Classic 的 `classic.json` 独立保留。
 
-| 目录 | 内容 |
+## 其他下载
+
+| 用途 | 文件与打开方式 |
 | --- | --- |
-| [tools/jinx-desktop](tools/jinx-desktop) | C# 与 WPF 源码。PetWindow.cs 负责交互，Panel.xaml 和 Panel.cs 负责面板，motions.py 处理站姿，build.ps1 编译程序。 |
-| [tools/jinx-desktop/standing](tools/jinx-desktop/standing) | 桌宠站姿与鼓脸的 160 × 160 像素稿。 |
-| [local/jinx-desktop/standing/masters](local/jinx-desktop/standing/masters) | 站姿高清原画和创作记录。 |
-| [tools/jinx-sprite](tools/jinx-sprite) | 坐姿、表情和移动的像素绘图工具与原始小图。 |
-| [images/sprites/cast](images/sprites/cast) | 本工程使用的精灵图和移动轨迹。两个角色索引位于 [数据目录](_data/jinx_cast.json) 和 [资源目录](assets/jinx-cast.json)。 |
-| [local/jinx-desktop](local/jinx-desktop) | Classic 为蓝发试用版，build 存放生成的站姿图集，qa 存放测试记录，JinxPet 为早期原型。 |
-| [local](local) 下的其他目录 | 角色选稿、换装、动作原稿、旧稿与预览存档。部分旧网页演示依赖当时的网站环境，桌宠构建无需运行它们。 |
+| Mac 桌宠 | [DeskPet-macOS-universal.zip](https://github.com/MBJinX/DeskPet/releases/latest/download/DeskPet-macOS-universal.zip) 解压后打开「金克丝桌宠.app」。支持 macOS 12 及以上的 Apple 芯片和 Intel 设备。 |
+| 浏览器试玩 | [DeskPet-Offline.zip](https://github.com/MBJinX/DeskPet/releases/latest/download/DeskPet-Offline.zip) 完整解压，保留 `preview-data`，双击 `index.html`。打开 `Clove.html` 能对照原图慢放动作。 |
+| 提取美术素材 | [DeskPet-Artwork.zip](https://github.com/MBJinX/DeskPet/releases/latest/download/DeskPet-Artwork.zip) 包括 621 段基础动画的 PNG 图集、关键帧、透明 WebP 和 `atlas/index.json`。反向过渡通过倒放同一段实现。 |
+| 检查文件 | [SHA256SUMS.txt](https://github.com/MBJinX/DeskPet/releases/latest/download/SHA256SUMS.txt) 列出四个 ZIP 的 SHA-256。Windows 可在下载目录执行 `Get-FileHash .\DeskPet-Windows-x64.zip`。 |
 
-当前先确认蓝发原版的手臂、表情与待机。另五套常规造型已有站姿原画，后续再扩展。大头方块版保留独立的并脚坐姿。
+Windows 版未做发行签名，Mac 版使用本机临时签名，未经 Apple 公证。设备限制运行时可选离线试玩。GitHub 的 **Code → Download ZIP** 和 **Source code** 是开发源码，桌宠安装包在 [Releases](https://github.com/MBJinX/DeskPet/releases/latest)。
 
-## 本地构建
+## 玩法
 
-在 Windows x64 上使用 .NET Framework 4.8、Python 3 和 Pillow。在本目录下打开 PowerShell，运行以下命令可单独构建测试版，保留现有 Classic 程序。
+8 套造型，533 条互动，56 段换装，原速每秒 48 帧。Clove 的站姿首帧保留输入原图的微歪头和闭口猫猫嘴。大头方块有独立的坐姿动作。
+
+- 点头顶、双击或长按试试不同反应。双手托腮时点脸颊，会眯起眼睛笑。
+- 把能站立的角色拖到露出的窗口上沿或屏幕底部，给头顶留出空间，松手就能坐下。再拖到桌面空处可以起身。
+- 右键开启「空闲时做小动作」，或试试 Clove 的「乘蝶巡游」。[查看更多操作](docs/controls.txt)
+
+![八套造型与代表动作](docs/lineup.png)
+
+## 开发与构建
+
+新版代码和可重建的输入素材在 [app](app)。首次开发建议用 Python 3.11。Windows x64 下，在 PowerShell 运行以下命令。
 
 ```powershell
-.\tools\jinx-desktop\build.ps1 -OutDir .\local\jinx-desktop\TestBuild -Test
+git clone https://github.com/MBJinX/DeskPet.git
+cd DeskPet
+py -3.11 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r app/requirements.txt
+.\.venv\Scripts\python.exe app/make.py windows
 ```
 
-测试会刷新 build 和 qa。窗口点击测试需要连接中的交互桌面。要更新默认程序，先在面板中退出当前桌宠，再运行 `.\tools\jinx-desktop\build.ps1`。角色和移动图集可用 `python -B tools/jinx-sprite/verify.py` 独立检查。
+程序输出到 `app/windows/JinxPet48.exe`，分发包在 `dist/`。以后可以在此目录运行 `git pull --ff-only` 同步代码，再运行构建命令。直接使用桌宠时只需更新对应的发布包。
 
-2026 年 12 月 15 日的迁移检查中，独立编译生成的站姿图集、索引和图标与原版一致。原版和重编译版均通过 22 个片段、1,256 帧的检查。断开的 Windows 会话中，两版的透明角落点击测试均未通过，需在已连接的桌面复测。原版的历史检查记录保留在 [qa/checks.txt](local/jinx-desktop/qa/checks.txt)。
+[Mac 构建、动作修改和发版步骤](docs/development.md)　·　[Windows 构建与自检记录](https://github.com/MBJinX/DeskPet/actions/workflows/desktop.yml)　·　[早期 Classic 工程](docs/classic.md)
