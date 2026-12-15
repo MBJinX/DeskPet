@@ -1,0 +1,96 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="金克丝 · 桌宠面板" Width="436" SizeToContent="Height" Background="Transparent" AllowsTransparency="True"
+        WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False" UseLayoutRounding="True"
+        FontFamily="Microsoft YaHei UI" Foreground="#282040" FontSize="13" Topmost="True">
+  <Window.Resources>
+    <Style TargetType="Button">
+      <Setter Property="Foreground" Value="#3C3257"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Padding" Value="10,7"/>
+      <Setter Property="BorderBrush" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="frame" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="9"
+                    Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+              <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center" RecognizesAccessKey="True"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="frame" Property="BorderBrush" Value="#CDACDA"/><Setter TargetName="frame" Property="Background" Value="#F2E9FA"/></Trigger>
+              <Trigger Property="IsPressed" Value="True"><Setter TargetName="frame" Property="Background" Value="#E8DBFD"/></Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="frame" Property="BorderBrush" Value="#AF65DE"/></Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter TargetName="frame" Property="Opacity" Value=".4"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="CheckBox">
+      <Setter Property="Foreground" Value="#312744"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Margin" Value="2,0"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="CheckBox">
+            <Grid Height="36" Background="Transparent">
+              <ContentPresenter VerticalAlignment="Center"/>
+              <Border x:Name="Switch" Width="36" Height="20" HorizontalAlignment="Right" Background="#DCD6E5" CornerRadius="10">
+                <Ellipse x:Name="Knob" Width="14" Height="14" Fill="White" HorizontalAlignment="Left" Margin="3,0"/>
+              </Border>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsChecked" Value="True"><Setter TargetName="Switch" Property="Background" Value="#7551D0"/><Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right"/></Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True"><Setter Property="Foreground" Value="#C91B65"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </Window.Resources>
+  <Border Margin="10" Padding="18,15,18,12" Background="#FFFCF9" BorderBrush="#DDD5DF" BorderThickness="1" CornerRadius="18">
+    <Border.Effect><DropShadowEffect Color="#372547" BlurRadius="15" ShadowDepth="3" Opacity=".23"/></Border.Effect>
+    <StackPanel>
+      <Grid x:Name="Head" Background="Transparent" Height="36">
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+          <Path Fill="#F2387C" Stretch="Fill" Width="24" Height="21" Margin="1,0,11,0" Data="M 1,0 H 3 V 1 H 5 V 0 H 7 V 1 H 8 V 4 H 7 V 5 H 6 V 6 H 5 V 7 H 3 V 6 H 2 V 5 H 1 V 4 H 0 V 1 H 1 Z"/>
+          <TextBlock Text="金克丝" FontSize="21" FontWeight="Bold" VerticalAlignment="Center"/>
+          <TextBlock x:Name="Look" Foreground="#756989" VerticalAlignment="Center" Margin="10,4,0,0" FontSize="12" MaxWidth="140" TextTrimming="CharacterEllipsis"/>
+        </StackPanel>
+        <StackPanel HorizontalAlignment="Right" Orientation="Horizontal">
+          <Ellipse x:Name="Dot" VerticalAlignment="Center" Width="7" Height="7" Fill="#22A778"/>
+          <TextBlock x:Name="Status" Margin="6,0,10,0" VerticalAlignment="Center" FontSize="12" Foreground="#726585"/>
+          <Button x:Name="ClosePanel" Content="×" ToolTip="关闭面板，桌宠继续陪伴" Width="30" Height="30" FontFamily="Segoe UI" FontSize="20" Padding="1"/>
+        </StackPanel>
+      </Grid>
+      <UniformGrid Rows="1" Margin="0,14,0,12" Background="#F3EFF7">
+        <Button x:Name="Closet" Content="站姿" FontWeight="SemiBold" Margin="3" />
+        <Button x:Name="Moves" Content="坐姿" FontWeight="SemiBold" Margin="3" />
+        <Button x:Name="Settings" Content="设置" FontWeight="SemiBold" Margin="3" />
+      </UniformGrid>
+      <Grid Height="261">
+        <UniformGrid x:Name="SkinGrid" Columns="5" Rows="2"/>
+        <UniformGrid x:Name="ActionGrid" Columns="5" Rows="2" Visibility="Collapsed"/>
+        <StackPanel x:Name="Options" Visibility="Collapsed">
+          <TextBlock Text="小人大小" Margin="2,3,0,6" FontWeight="SemiBold"/>
+          <UniformGrid x:Name="Sizes" Rows="1"/>
+          <CheckBox x:Name="Top" Content="保持在其他窗口上方" Margin="2,7,2,0"/>
+          <CheckBox x:Name="Pass" Content="鼠标穿透 · 从托盘图标恢复"/>
+          <CheckBox x:Name="Auto" Content="偶尔做小动作，安静时打盹"/>
+          <CheckBox x:Name="Games" Content="当前屏幕有全屏应用时隐藏"/>
+          <CheckBox x:Name="Roam" Content="站立时偶尔走几步"/>
+        </StackPanel>
+      </Grid>
+      <TextBlock x:Name="Tip" TextWrapping="Wrap" Foreground="#706580" Margin="4,11,3,12" FontSize="12" MinHeight="18"/>
+      <Border BorderThickness="0,1,0,0" BorderBrush="#E9E3ED" Padding="0,10,0,0">
+        <UniformGrid Rows="1">
+          <Button x:Name="Home" Content="回主屏"/>
+          <Button x:Name="Pause" Content="暂停"/>
+          <Button x:Name="HidePet" Content="隐藏"/>
+          <Button x:Name="Quit" Content="退出桌宠" Foreground="#BE235F"/>
+        </UniformGrid>
+      </Border>
+    </StackPanel>
+  </Border>
+</Window>

@@ -1,0 +1,19 @@
+__pycache__/
+*.py[cod]
+.vs/
+Thumbs.db
+Desktop.ini
+
+# Exclude test outputs, packages, previous site previews and local research caches.
+/local/*
+!/local/jinx-desktop/
+/local/jinx-desktop/*
+!/local/jinx-desktop/桌宠方案调研.md
+!/local/jinx-desktop/standing/
+/local/jinx-desktop/standing/*.bgra
+/local/jinx-desktop/standing/*.png
+/local/jinx-desktop/standing/classic/
+!/local/jinx-picks-work/
+/local/jinx-picks-work/*
+!/local/jinx-picks-work/io.cjs
+!/local/jinx-picks-work/px.cjs
