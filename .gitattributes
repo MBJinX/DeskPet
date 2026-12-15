@@ -1,0 +1,8 @@
+# Keep executable scripts, pixel data and the web entry portable.
+/app/** text=auto eol=lf
+/.github/workflows/*.yml text eol=lf
+*.png binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.wav binary

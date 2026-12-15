@@ -1,0 +1,56 @@
+<!doctype html><html lang="zh-CN"><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>金克丝和 Clove · 全动作分镜</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(#dbd0ce 1px,transparent 1.2px) 0 0 / 14px 14px,#f8f5ec;font:15px system-ui,"PingFang SC",sans-serif;color:#302447}
+body,main{min-height:100vh}main{width:min(1456px,95%);margin:0 auto 64px}header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:32px 0 8px;gap:8px}
+h1{margin:0;display:flex;align-items:center;gap:14px;font-size:clamp(21px,2.2vw,32px);letter-spacing:.01em}h1 svg{width:38px}p{color:#594e6b;font-size:14px;margin:5px 0}
+nav,.title,.tag{display:flex;align-items:center;flex-wrap:wrap;gap:8px}nav{position:sticky;top:0;background:#f8f5ec;z-index:5;padding:12px 0 14px}
+button,input{font:inherit;color:inherit;background:#fffdf9;border:2px solid #312547;border-radius:9px;padding:8px 14px}
+button{cursor:pointer;font-weight:650;box-shadow:0 3px #312547}button:hover{background:#ffedf2}button[aria-pressed=true]{background:#ff9cba}
+input{margin-left:auto;max-width:100%}output{padding:0 7px;font-variant-numeric:tabular-nums}section,dialog{border-radius:16px;border:2px solid #302447;background:#fffdf7;box-shadow:4px 4px #302447;padding:16px 18px 12px;margin:8px 4px 23px 0}
+.title{margin:0 0 9px;font-weight:700;font-size:19px;gap:12px}.tag{border-radius:6px;font-size:13px;padding:5px 10px;background:#e6dfff}.elf{background:#c8f1dd}.classic{background:#bef0ff}.chunky{background:#ffdbeb}
+time{color:#786c85;font-weight:500;font:13px ui-monospace,monospace}.title small{margin-left:auto;font-size:13px;color:#8c3156}
+.scroll{overflow:auto}.line{position:relative;min-width:790px}img{display:block;width:100%;height:auto;image-rendering:pixelated;cursor:zoom-in;border-radius:9px;background:linear-gradient(to right,#edf1fa 0 77.77%,#ffe9e8 77.77% 100%)}
+.frames{display:grid;grid-template-columns:repeat(9,1fr);text-align:center;color:#7c728a;font:12px ui-monospace,monospace;padding:7px 0 1px}.frames span:nth-last-child(-n+2){color:#a92a59;font-weight:750}
+dialog{margin:auto;text-align:center;padding:16px;max-width:min(94%,560px)}dialog::backdrop{background:#1d1538bc}canvas{width:min(75vw,460px);image-rendering:pixelated;background:#edf1fa;border-radius:9px;display:block;margin:8px auto 15px}
+footer{display:flex;justify-content:space-between;align-items:center;gap:10px}h3{margin:3px 0 12px}
+@media(max-width:790px){nav{gap:6px}input{margin-left:0;flex:1;min-width:120px}button,input{font-size:13px;padding:7px 9px}p{font-size:12px}header{padding-top:20px;gap:3px}.title{font-size:16px;gap:7px}.title small{display:none}time{font-size:11px}section{padding:12px 9px}output{font-size:13px}}
+@media(max-width:420px){h1{font-size:clamp(16px,5.1vw,20px);letter-spacing:0;gap:8px}h1 svg{width:27px}}
+</style>
+<main>
+<header><h1><svg viewBox="0 0 13 12" shape-rendering="crispEdges"><path fill="#332547" d="M1 2h1V1h4v1h1V1h4v1h1v1h1v4h-1v1h-1v1H9v1H8v1H7v1H6v-1H5v-1H4V9H2V8H1V7H0V3h1Z"/><path fill="#ff4988" d="M1 3h2V2h2v1h3V2h2v1h2v4h-2v1H8v1H7v1H6V9H5V8H3V7H1Z"/><path fill="#fff" d="M2 4h2v2H2z"/></svg>金克丝和 Clove · 全动作分镜</h1><p>点画面放大，按 ← → 换帧。粉色区域并排显示变化最大的相邻两帧。</p></header>
+<nav id="bar"><button data-k="all" aria-pressed="true">全部</button><button data-k="clove">Clove</button><button data-k="classic">蓝发原版</button><button data-k="elf">圣诞精灵</button><button data-k="chunky">大头方块</button><button data-k="heartseeker">觅心萝莉</button><button data-k="star">星之守护者</button><button data-k="crimson">T1 金克丝</button><button data-k="firecracker">神龙烈焰</button><button data-k="swaps">正面换装</button><input id="find" type="search" placeholder="搜索动作或姿势" aria-label="搜索动作或姿势"><output id="total"></output></nav>
+<div id="rows"></div></main>
+<dialog id="zoom"><h3></h3><canvas width="160" height="160"></canvas><footer><button id="prev">上一格</button><button id="close">关闭</button><button id="next">下一格</button></footer></dialog>
+<script>
+const items=@@INDEX@@;
+const $=s=>document.querySelector(s),rows=$('#rows'),dlg=$('dialog'),ctx=$('canvas').getContext('2d');
+let scope='all',active,picture,frame;
+function enlarge(i){
+ frame=(i+9)%9;ctx.clearRect(0,0,160,160);ctx.drawImage(picture,160*frame,0,160,160,0,0,160,160);
+ $('h3').textContent=active[3]+'  ·  第 '+active[6][frame]+' 帧';
+ if(!dlg.open)dlg.showModal()
+}
+$('#close').onclick=()=>dlg.close();$('#prev').onclick=()=>enlarge(frame-1);$('#next').onclick=()=>enlarge(frame+1);
+dlg.onkeydown=e=>{if(e.key==='ArrowRight')enlarge(frame+1);if(e.key==='ArrowLeft')enlarge(frame-1)};
+function render(){
+ rows.replaceChildren();let query=$('#find').value.trim().toLowerCase();
+ for(const record of items){
+  const [s,k,name,label,pose,n,cells,src]=record;
+  if((scope!=='all'&&s!==scope)||!record.slice(0,5).join(' ').toLowerCase().includes(query))continue;
+  let node=document.createElement('section');
+  node.innerHTML='<div class="title"><span class="tag '+s+'">'+name+'</span>'+label+'<span class="tag">'+pose+'</span><time>'+n+' 帧 · '+(n/48).toFixed(2)+' s</time><small>相邻两帧 ↓</small></div><div class="scroll"><div class="line"><img loading="lazy" width="1440" height="160" alt="'+label+' 分镜"><div class="frames">'+cells.map(f=>'<span>'+f+'</span>').join('')+'</div></div></div>';
+  let img=node.querySelector('img');img.loading='lazy';img.src='data:image/png;base64,'+src;
+  img.onclick=e=>{if(!img.naturalWidth)return;active=record;picture=img;enlarge(Math.min(8,Math.floor(9*e.offsetX/img.clientWidth)))};
+  rows.append(node);
+ }
+ $('#total').textContent=rows.childElementCount+' 段';
+ if(!rows.childElementCount)rows.textContent='没有找到匹配的动作。试试“走”或“企鹅”。';
+ window.scrollTo(0,0)
+}
+$('#find').oninput=render;
+for(const el of document.querySelectorAll('nav button'))el.onclick=()=>{
+ scope=el.dataset.k;for(const b of document.querySelectorAll('nav button'))b.setAttribute('aria-pressed',String(b===el));render()
+};
+render()
+</script></html>

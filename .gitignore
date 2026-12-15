@@ -17,3 +17,27 @@ Desktop.ini
 /local/jinx-picks-work/*
 !/local/jinx-picks-work/io.cjs
 !/local/jinx-picks-work/px.cjs
+
+# Local full project history and private settings
+/金克丝像素画合集_*/
+.DS_Store
+._*
+.env
+.env.*
+!.env.example
+.venv/
+venv/
+
+# Rebuildable application files. Desktop downloads live in GitHub Releases.
+/app/atlas/
+/app/keys/
+/app/webp/
+/app/wide/
+/app/stats/
+/app/preview-data/
+/app/preview.html
+/app/proof/
+/app/mac/build/
+/app/windows/*.exe
+/app/tools/net/
+/dist/

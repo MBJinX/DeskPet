@@ -1,0 +1,58 @@
+name: Windows desktop
+on:
+  push:
+    branches: [main]
+    paths:
+      - "app/**"
+      - ".github/workflows/desktop.yml"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Optional published tag to test instead of compiling the branch"
+        required: false
+        type: string
+  release:
+    types: [published]
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    env:
+      PYTHONUTF8: "1"
+      TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Generate sprites and run the WPF self-test from source
+        if: env.TAG == ''
+        shell: pwsh
+        run: |
+          python -m pip install -r app/requirements.txt
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python app/make.py windows --jobs 4
+      - name: Download the published Windows package
+        if: env.TAG != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          if ($env:TAG -notmatch '^v[0-9]+(\.[0-9]+){0,2}$') { throw 'Invalid release tag' }
+          gh release download "$env:TAG" -p DeskPet-Windows-x64.zip -p SHA256SUMS.txt -D dist
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $actual = (Get-FileHash dist/DeskPet-Windows-x64.zip -Algorithm SHA256).Hash
+          if (-not ((Get-Content dist/SHA256SUMS.txt) -contains "$actual  DeskPet-Windows-x64.zip")) {
+            throw 'SHA256 mismatch'
+          }
+      - name: Extract the standalone ZIP and check the rendered window
+        shell: pwsh
+        run: |
+          Expand-Archive -Path dist/DeskPet-Windows-x64.zip -DestinationPath "dist/桌宠 test"
+          Set-Location "dist/桌宠 test"
+          python -c "import subprocess; subprocess.run(['JinxPet48.exe', '--check'], check=True, timeout=240)"
