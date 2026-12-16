@@ -224,6 +224,8 @@ class Scene:
         return add((84,69),point(*delta))
 
     def end(self,mood='open',x=0,y=0,flick=0,breath=0,squeeze=0):
+        if s.costume.get() and s.costume.get().name=='chunky':
+            return s.costume.get().scene(self,mood,x,y+breath,flick)
         t,a,pose=self.t,self.a,self.pose
         head,breath=self.head_offset(x,y,breath)
         shoulder,_,hip=s.BODY[pose]
@@ -284,7 +286,7 @@ class Scene:
         for j in ((0,1) if pose=='side' else (1,0)):
             base,knee,ankle,heading=s.LEGS[pose][j]
             knee=add(knee,((1-2*j)*squeeze,0))
-            s.leg(d,(base,knee,ankle,heading),j)
+            s.leg(im,(base,knee,ankle,heading),j)
         if pose=='knees':s.folded_seam(d,1)
         put(im,s.rig().faces[mood],*head)
         put(im,self.hold)
@@ -572,9 +574,11 @@ def camera(sc,t):
               1-rise(t,.844,.95),.13*show)
     paper.box(W,-11,-12,11,13,b=1)
     paper.box(LILAC,-9,-10,9,8)
-    paper.oval(BLUE,0,-2,7,7)
+    style=s.costume.get()
+    ink=style.hair[1] if style and style.name!='chunky' else BLUE
+    paper.oval(ink,0,-2,7,7)
     paper.oval(SKIN,0,1,5,4)
-    paper.path(BLUE,3,(-5,-2),(-1,-6),(5,-3))
+    paper.path(ink,3,(-5,-2),(-1,-6),(5,-3))
     paper.dot(K,-2,0,1)
     paper.dot(K,2,0,1)
     paper.heart(7,-7,3,RED)

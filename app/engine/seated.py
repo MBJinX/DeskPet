@@ -7,6 +7,7 @@ switches are reversible and frame 0 of each loop doubles as its rest key.
 from pathlib import Path
 import math
 from functools import lru_cache
+from contextvars import ContextVar
 import sys
 from PIL import Image, ImageDraw
 
@@ -60,8 +61,15 @@ def trace(d, col, pts, width):
     line(d, [point(x,y) for x,y in pts], col, width)
 
 
-@lru_cache(None)
+costume = ContextVar('floor_costume', default=None)
+
+
 def rig():
+    return costume.get() or classic_rig()
+
+
+@lru_cache(None)
+def classic_rig():
     h = motions.Standing()
     # Correct the few original edge pixels shared by sleeves and braids. Do this
     # before cutting the arms at their joints so no stray flecks can move away.
@@ -148,8 +156,11 @@ def boot(d, ankle, direction, side):
                  [(7,0),(9,-2),(13,-2),(15,0),(15,3),(13,2),(11,1),(8,3)])
 
 
-def leg(d, key, k, fold=1.):
+def leg(im, key, k, fold=1.):
     """Bell-shaped cuff, curved piped seam and a torn patch on the right knee."""
+    if costume.get():
+        return costume.get().legwear.draw(im,key,k,fold)
+    d=ImageDraw.Draw(im)
     hip, knee, ankle, direction = key
     a, b = knee
     u, v = ankle[0]-a, ankle[1]-b
@@ -200,6 +211,8 @@ def leg(d, key, k, fold=1.):
 
 def cloth(im, shoulder, hip, tuck=0.):
     """A shirt with hidden outlines restored; only the abdominal cloth yields."""
+    if costume.get():
+        return costume.get().cloth(im,shoulder,hip,tuck)
     h = rig()
     chest = h.layers['chest']
     d = ImageDraw.Draw(im)
@@ -249,6 +262,8 @@ def arm(im,j,key,forearm,fingers=True):
     Only the forearm changes depth. This keeps the back of the elbow rounded
     even with a foreshortened reach, with no resampling of the old cut edge.
     """
+    if costume.get():
+        return costume.get().arm(im,j,key,forearm)
     shoulder,elbow,palm = key
     d = ImageDraw.Draw(im)
     if not forearm:
@@ -309,6 +324,8 @@ def arm(im,j,key,forearm,fingers=True):
 
 def hand(im,j,key,grip=False):
     """A folded finger profile. The thumb always turns toward the object."""
+    if costume.get():
+        return costume.get().hand(im,j,key[2],grip)
     _,elbow,palm = key
     d = ImageDraw.Draw(im)
     flip = 1 if j else -1
@@ -343,6 +360,8 @@ GROUNDED = (
 
 def braid(im, idx, head, spread, wave, flick):
     h = rig()
+    if costume.get() and h.name in ('clove','chunky'):
+        return
     s = idx*2-1
     t = spread
     dx,dy = head
@@ -371,18 +390,19 @@ def braid(im, idx, head, spread, wave, flick):
     d = ImageDraw.Draw(im)
     prev = (59+dx,77+dy) if idx==0 else (103+dx,76+dy)
     trace(d,K,[prev] + nodes,11)
-    trace(d,NAVY,[prev] + nodes,7)
+    dark,main,band_color=(h.hair if costume.get() else (NAVY,BLUE,GOLD))
+    trace(d,dark,[prev] + nodes,7)
     for j,(x,y) in enumerate(nodes):
         band = j==6 or j==2+idx
         if band:
             d.rounded_rectangle((round(x)-6,round(y)-4,round(x)+6,round(y)+4),3,K)
-            d.rounded_rectangle((round(x)-4,round(y)-2,round(x)+4,round(y)+2),1,GOLD)
+            d.rounded_rectangle((round(x)-4,round(y)-2,round(x)+4,round(y)+2),1,band_color)
             d.rectangle((round(x)-2,round(y)-2,round(x),round(y)),GLINT)
         else:
             dot(d,x,y,6,K)
-            dot(d,x,y,4,BLUE)
+            dot(d,x,y,4,main)
             # Faceted overlap where the two strands meet.
-            polygon(d,NAVY,[(x-3,y+2),(x+1,y+4),(x-2,y+4)])
+            polygon(d,dark,[(x-3,y+2),(x+1,y+4),(x-2,y+4)])
     curl = h.layers['plait'+'LR'[idx]].crop((0,132,160,149))
     if idx==0: curl.paste((0,0,0,0),(0,0,45,4))
     else: curl.paste((0,0,0,0),(116,0,160,4))
@@ -392,6 +412,8 @@ def braid(im, idx, head, spread, wave, flick):
 
 
 def seat_base(d,hip,seat=1.,tuck=0.):
+    if costume.get():
+        return costume.get().base(d,hip,seat,tuck)
     # A shallow fabric fold where the heel lifts during a change of pose.
     # This shares its lower contour with the trouser seam at full extension.
     hx,hy=hip
@@ -409,6 +431,8 @@ def seat_base(d,hip,seat=1.,tuck=0.):
 
 
 def folded_seam(d,amount):
+    if costume.get():
+        return
     if amount<.75:
         return
     width=round(3*curve(amount,.75,.95))
@@ -428,6 +452,8 @@ def neck(d,head,shoulders):
 def compose(pose, into=None, progress=0, breath=0, wave=0, nod=0, sway=0, flick=0,
             face='open', cup=0, squeeze=0, offset=0, arc=0, hug=0, pet=None, joints=None):
     h = rig()
+    if costume.get() and h.name=='chunky':
+        return h.compose(pose,face,sway,nod+breath+offset,wave,flick,cup,hug,squeeze,pet)
     im = blank()
     into = into or pose
     v = progress
@@ -495,16 +521,20 @@ def compose(pose, into=None, progress=0, breath=0, wave=0, nod=0, sway=0, flick=
             # little higher to keep both toes visible at the crossing.
             if j==1 and (pose=='stand' or into=='knees' and pose!=into):
                 ankle=add(ankle,(1.6*sin(pi*z),-4.3*sin(pi*z)**2))
+            if costume.get() and j==1 and pose!=into:
+                # The decorated boots are wider than the original trouser
+                # cuffs. Raise the far foot before the ankles cross.
+                ankle=add(ankle,(0,-6*sin(pi*z)**2))
             # The undersides of the shoes follow a shallow arc while folding.
             ankle = add(ankle,(0,-arc*(1 if j else 0)))
-            leg(d,(base,knee,ankle,direction),j,curve(seat,.12,.37))
+            leg(im,(base,knee,ankle,direction),j,curve(seat,.12,.37))
     folded_seam(d,mix(float(pose=='knees'),float(into=='knees'),v))
     # Clavicle is behind the original head, which always keeps its own angle.
     if isinstance(face,Image.Image):
         plate=face
     else:
         plate=h.faces[face]
-        if pose=='stand':
+        if pose=='stand' and not costume.get():
             import classicface
             if face in classicface.CAT_FACES:
                 plate=plate.copy()
@@ -634,7 +664,7 @@ def frame(key, i):
     p = tau*i/(n-1)
     if kind=='transition':
         im=shift(key,i,n)
-        if key=='sit-down':
+        if key=='sit-down' and not costume.get():
             from balance import align
             return align(im,amount=1-curve(i,4,33))
         return im

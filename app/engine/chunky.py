@@ -292,9 +292,9 @@ def pants(d,points,wide=4.8,shade=False):
         rect(d,x-1.5,y-2.5,3.5,1.5,P)
 
 
-def legs(im,c,k,lift,spread):
+def legs(im,c,k,lift,spread,side=0,ledge=0,kick=0):
     d=ImageDraw.Draw(im)
-    if max(c,k,spread)<.025:
+    if max(c,k,spread,side,ledge)<.025:
         rect(d,31,64,2,4,K)
         stamp(im,SEATLOW)
         return
@@ -310,6 +310,14 @@ def legs(im,c,k,lift,spread):
         # independently as the left shin settles on top of the right one.
         bx=x+(.5+j*.1)-j*c*(13 if j<0 else 14.35)+j*spread*3
         by=76+(0 if j<0 else -.5)*c-lift*(4.2 if j>0 else 0)
+        if side:
+            kn=blend(kn,(31+idx*2,64+idx*5),side)
+            bx=mix(bx,51-idx*5,side)
+            by=mix(by,70+idx*6,side)
+        if ledge:
+            bx+=j*ledge*(2.2+kick)
+            by-=ledge*(1+max(0,kick*j)*2.3)
+            kn=(kn[0]+j*ledge,kn[1]-3*ledge)
         knees.append(kn)
         boots.append((bx,by))
         pants(d,[(x,64),kn],5.2)
@@ -337,7 +345,7 @@ def legs(im,c,k,lift,spread):
             rect(d,xx-1.5,yy-2.45,3.1,1.35,P if k>.23 else (196,43,111,255))
         for idx in (1,0):
             bx,by=boots[idx]
-            boot(im,bx,by,1-2*idx,c)
+            boot(im,bx,by,1 if side else 1-2*idx,max(side,c))
         return
     for idx in (1,0):
         j=2*idx-1
@@ -446,7 +454,7 @@ def limb(im,shoulder,elbow,hand,j,gesture=0):
 
 
 def pose(im,face='open',hx=0,hy=0,t=0,energy=0,c=0,k=0,lift=0,spread=0,
-         arms=None,flick=0,fall=0,prop=None):
+         arms=None,flick=0,fall=0,prop=None,side=0,ledge=0,kick=0):
     # Anchors are not transformed by an overall rotate/scale. Keep both
     # soles and the tail curls on the floor while the cheek descends.
     offx=.26*hx
@@ -459,7 +467,7 @@ def pose(im,face='open',hx=0,hy=0,t=0,energy=0,c=0,k=0,lift=0,spread=0,
     segment(d,[(41.5+offx,48+offy),(41.5,62)],7.7,K)
     segment(d,[(41.5+offx,50+offy),(41.5,61)],5.8,SHADE)
     stamp(im,TORSO,offx,offy)
-    legs(im,c,k,lift,spread)
+    legs(im,c,k,lift,spread,side,ledge,kick)
     roots=[(36.5+offx,51+offy),(50+offx-k,51+offy)]
     # Visible overlap under the hairline makes the neckline continuous.
     segment(d,[(33+offx,48+offy),(50+offx,48+offy)],2.6,K)
@@ -471,6 +479,7 @@ def pose(im,face='open',hx=0,hy=0,t=0,energy=0,c=0,k=0,lift=0,spread=0,
         hand=blend(hand,((33.5,61.5),(50,61.5))[idx],c)
         elbow=blend(elbow,((29.5,59),(53.5,59))[idx],k)
         hand=blend(hand,((38.5,60.5),(45,60.5))[idx],k)
+        if side:hand=blend(hand,((34,63),(42,65))[idx],side)
         g=0
         if arms and arms[idx]:
             data=arms[idx]

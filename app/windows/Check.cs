@@ -2,6 +2,10 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 
 namespace PixelJinx {
     // Exercise the production WPF window after Loaded. Never read or write
@@ -16,20 +20,103 @@ namespace PixelJinx {
             using(var sha=SHA256.Create())
                 return BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-","").ToLowerInvariant();
         }
+        // Use the actual dispatcher tick and queue. Only move the deadlines;
+        // unlike a planner-only check this catches accidental timer resets.
+        void DrainTestQueue(){
+            for(int i=0;todo.Count>0&&i<12;i++){
+                started=clock.ElapsedMilliseconds-600000;
+                Tick();
+            }
+            Require(todo.Count==0&&C.kind=="pose","Unfinished sequence: "+now.Id);
+        }
+        void CheckIdle(string look){
+            pref.Auto=pref.AutoPose=true;
+            pref.Roam=pref.AutoLook=pref.AutoTour=false;
+            pref.HideForGames=false;
+            pref.Look=look;skin=book.skins[look];
+            Begin(new Step(skin.home));
+            Require(idle.NextPose(skin,skin.home,true)==null,"Left an attached window");
+            poseAt=0;
+            Tick();DrainTestQueue();
+            string seat=now.Id;
+            Require(seat!=skin.home&&seat!="stand","No automatic seat: "+look);
+            if(seat=="ledge")Require(shelf>0,"Missing seat support: "+look);
+            long deadline=poseAt;
+            ambientAt=0;Tick();
+            Require(C.kind=="action"&&C.from==seat&&automatic,"Missing seated activity: "+look);
+            DrainTestQueue();
+            Require(now.Id==seat&&poseAt==deadline,"Seated action postponed or cancelled posture change");
+            poseAt=0;Tick();DrainTestQueue();
+            Require(skin.Seated?now.Id!=seat:now.Id=="stand","Stuck in seat: "+look);
+            pref.AutoPose=false;
+            poseAt=0;ambientAt=long.MaxValue;
+            string held=now.Id;
+            Tick();Require(now.Id==held,"Ignored posture lock");
+            pref.AutoPose=true;
+            pref.Muted=Catalog.Keys.ToList();DelayPose();ambientAt=0;
+            Tick();Require(now.Id==held,"Played disabled category");
+            pref.Muted.Clear();
+            int actions=skin.clips.Values.Count(c=>c.kind=="action");
+            var catalog=Catalog.Keys.SelectMany(k=>Catalog.Filter(skin,pref,false,k,null,"")).ToArray();
+            Require(catalog.Length==actions&&catalog.Distinct().Count()==actions,"Incorrect gallery: "+look);
+        }
+        void CheckLibrary(){
+            pref.Look="elf";skin=book.skins[pref.Look];
+            Begin(new Step("stand"));
+            RightClickForTest();
+            Require(library!=null&&library.View.IsVisible,"Right click did not open the panel directly");
+            var panel=library.View;
+            Require(Library.ShouldClose(false,false,false,12000)&&!Library.ShouldClose(false,false,false,11999),
+                    "Panel timeout");
+            Require(Library.ShouldClose(false,true,false,0)&&!Library.ShouldClose(true,true,false,60000)
+                    &&!Library.ShouldClose(false,true,true,0),"Panel pin or focus handling");
+            var looksTab=(RadioButton)panel.FindName("Tab4");
+            looksTab.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Require(((UniformGrid)panel.FindName("Looks")).Children.Count==8,"Wardrobe");
+            Require(((UniformGrid)panel.FindName("Postures")).Children.Count==5,"Postures");
+            ((RadioButton)panel.FindName("Tab0")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            var search=(TextBox)panel.FindName("Search");
+            var grid=(UniformGrid)panel.FindName("Cards");
+            search.Text="晃脚丫";
+            Require(grid.Children.Count==1,"Search failed");
+            var row=(Grid)grid.Children[0];
+            var star=(Button)row.Children[1];
+            star.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Require(pref.Favorites.SequenceEqual(new[]{"elf/card-kick"}),"Favorite was not added");
+            ((Button)row.Children[0]).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Require(now.Id=="on-edge"&&todo.Peek().Id=="card-kick","Missing sit before playing");
+            DrainTestQueue();
+            Require(now.Id=="ledge","Seated card returned to standing");
+            ChangeSkin("clove");DrainTestQueue();
+            Require(pref.Look=="clove"&&!Catalog.Filter(skin,pref,true,null,null,"").Any(),"Favorites crossed skins");
+            Require(grid.Children.Count==skin.clips.Values.Count(c=>c.kind=="action"),"Stale gallery");
+            RightClickForTest();
+            Require(library==null&&!panel.IsVisible,"Second right click did not dismiss the panel");
+            Console.WriteLine("Idle and library OK: posture deadlines, filters, search, favorites and playback");
+        }
+        void RightClickForTest(){
+            RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice,Environment.TickCount,MouseButton.Right){
+                RoutedEvent=MouseRightButtonUpEvent
+            });
+        }
         internal void CheckPlayer(){
             timer.Stop();
             Require(window!=IntPtr.Zero && IsLoaded && IsVisible,"The WPF surface did not open");
             Require(book.size==160 && book.fps==48,"Unexpected animation format");
             int clips=0, exchanges=0, poses=0;
             var looks=book.Looks();
+            foreach(string look in looks)CheckIdle(look);
+            CheckLibrary();
             foreach(string id in looks){
                 skin=book.skins[id]; pref.Look=id;
                 Begin(new Step(skin.home)); Draw(0);
                 Require(buffer.Any(p=>p!=0),"Blank home pose: "+id);
                 if(id=="clove")Console.WriteLine("Clove-BGRA "+PixelHash());
-                menu.Show(new System.Drawing.Point(walkArea.Left+8,walkArea.Top+8));
-                Require(menu.Items.Count>3,"Empty menu: "+id);
-                menu.Close();
+                foreach(string pose in new[]{"cross","knees","side","ledge"}){
+                    Require(skin.HasPose(pose),"Missing posture "+id+"/"+pose);
+                    Require(skin.Path(skin.home,pose).Count>0&&skin.Path(pose,skin.home).Count>0,"Posture connections");
+                    Require(skin.Actions(pose).Count()>=12,"Missing seated actions "+id+"/"+pose);
+                }
                 foreach(var row in skin.clips){
                     Clip clip=row.Value;
                     using(var stream=Open(clip.file))Require(stream.Length>0,clip.file);

@@ -10,6 +10,13 @@ BANK={'classic':('蓝发原版','stand',['standing','standfun','seated','sitfun'
 from collection import NEW
 for s,label in NEW.items():BANK[s]=(label,'stand',['look_'+s])
 BANK['clove']=('Clove','stand',['clove'])
+for skin in ('elf',*NEW,'clove'):
+    BANK[skin][2].append('floorpack')
+BANK['chunky'][2].append('pocket')
+for skin in ('clove','chunky','elf'):
+    BANK[skin][2].append('extras')
+for _,_,modules in BANK.values():
+    modules.append('souvenirs')
 PICK={'elf':{},'swaps':{},'classic':{'stand':0,'pet':.32,'pout':.322,'braid':.456,'hello':.3,'wink':.45,'shy':.574,'heart':.576,
        'joy':.265,'butterfly':.458,'snack':.241,'dance':.572,'stretch':.442,'peek-around':.22,'lift':.3,
        'walk-left':.16,'walk-right':.326,'bubble':.535,'nap':.408,'giggle':.287,'kitten':.50},
@@ -67,6 +74,12 @@ def animate(fs,path):
         assert j==len(fs) and t==times[-1],(path,t,times[-1])
         return decoded.n_frames
 def generate(request):
+    if request[2] in ('floorpack','pocket','souvenirs'):
+        with importlib.import_module(request[2]).dressed(request[1]):
+            return generate_clip(request)
+    return generate_clip(request)
+
+def generate_clip(request):
     root,skin,mod,k,clips,skip=request
     title,n,src,dst,kind=clips
     rel=f'{skin}/{k}.png'; web=f'{skin}/{k}.webp'
@@ -75,8 +88,8 @@ def generate(request):
     if skip and meta.is_file() and png.is_file() and webp.is_file():
         return json.loads(meta.read_text(encoding='utf-8'))
     data=importlib.import_module(mod)
-    fs=list(data.frames(k))
-    if k=='ride' and skin!='clove':
+    fs=list(data.frames_for(skin,k) if hasattr(data,'listing_for_build') else data.frames(k))
+    if k=='ride' and skin not in ('clove','chunky'):
         from skylark import turn_cels
         fs=turn_cels(fs,skin)
     assert len(fs)==n,(k,n,len(fs))
@@ -111,7 +124,7 @@ def generate(request):
     if hasattr(data,'PATHS') and k in data.PATHS:
         entry['path']=data.PATHS[k]
         assert len(entry['path'])==n and entry['path'][0]==entry['path'][-1]==(0,0)
-    if k in ('ride','shoulder','fishbones','powpow','fire','fire-left'):
+    if k=='ride' or (k in ('shoulder','fishbones','powpow','fire','fire-left') and skin not in ('clove','chunky')):
         from skylark import enrich
         enrich(skin,k,entry)
     if skin=='swaps':entry['source'],entry['target']=k.split('-')
@@ -156,7 +169,8 @@ def main():
         for mod in mods:
             if mod not in args.modules:continue
             m=importlib.import_module(mod)
-            for k,item in m.CLIPS.items():
+            specs=m.listing_for_build(skin) if hasattr(m,'listing_for_build') else m.CLIPS
+            for k,item in specs.items():
                 if args.keys and k not in args.keys:continue
                 res['skins'].setdefault(skin,{'label':label,'home':home,'clips':{}})
                 tasks.append((root,skin,mod,k,item,args.skip))
@@ -173,7 +187,15 @@ def main():
             continue
         info['clip'].update(debut=task[2].startswith('tender_') or info['id'] in ('shoulder','powpow','vault','skyhop','spring') or (info['skin']=='elf' and task[2]=='festive'), group=group(info['id']) if info['clip']['kind']=='action' else '', fresh=(task[2] not in ('standing','seated','chunky') and (task[2]!='elf' or info['id'] in importlib.import_module('standfun').CLIPS)),direction=task[2].startswith('move_'))
         ident=info['id']
-        if info['skin'] in NEW or info['skin']=='clove':
+        if task[2]=='extras':
+            info['clip'].update(group=group(ident),fresh=True,debut=True)
+        elif task[2]=='souvenirs':
+            info['clip'].update(group='专属互动',fresh=True,debut=True)
+        elif task[2] in ('floorpack','pocket'):
+            from floorpack import source_key
+            if info['clip']['kind']=='action':
+                info['clip'].update(group=group(source_key(ident)),fresh=True)
+        elif info['skin'] in NEW or info['skin']=='clove':
             unique=ident in (('mist','revive','orb','wings','orbital','moth','butterfly-kiss','card-magic','butterfly') if info['skin']=='clove' else importlib.import_module(task[2]).SPECIAL)
             info['clip']['fresh']=ident not in ('pet','heart','braid','hello','wink','shy','pout','joy','snack','dance','stretch','peek-around','walk-left','walk-right','approach','lift','ledge','on-edge','stand','pet-ledge','card-kick','card-wink','card-laugh','card-doze')
             if unique:info['clip'].update(group='专属互动',debut=True)

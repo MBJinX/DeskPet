@@ -44,6 +44,7 @@ def player(look):
 def actor(i,head,waist,chest,feet,targets,reach,face,amp,spread,lag,*,snow=False,over=None,look=None):
     # Solve the two elbows around the contact points; balance.palm moves the
     # resulting finger sprites with the sleeve when the upper body leans.
+    snow=snow or look=='elf'
     if snow:
         import elf, elfhands, elfpose
         hero=elf.rig()
@@ -80,7 +81,7 @@ def actor(i,head,waist,chest,feet,targets,reach,face,amp,spread,lag,*,snow=False
         for px in [56,100]:
             xx=px+round(head[0]);yy=77+round(head[1])
             path(d,[(xx,yy),(xx,82)],K,10)
-            path(d,[(xx,yy),(xx,82)],hero.hair if look else '#0046ce',6)
+            path(d,[(xx,yy),(xx,82)],'#ffc254' if snow else hero.hair if look else '#0046ce',6)
         bridge.alpha_composite(im);im=bridge
     # Reproduce the near limb on its own plate. The other stays baked into
     # the doll, behind the entire toy. Its palm is revealed by the silhouette.
@@ -280,7 +281,7 @@ def shoulder(i,look=None):
         facepiece.paste(player(look).faces[face],(round(dx),round(dy)))
         im.alpha_composite(balance.align(facepiece,round(dx),round(dy)))
     if 22<=i<284:
-        hold(im,palms,foreground,z,over=False,tuck=1-lift)
+        hold(im,palms,foreground,z,over=False,tuck=1-lift,snow=look=='elf')
     # A brief outward twinkle stays inside the pocket cel. The player
     # continues the same curve outside the square, from the exact lip.
     for start in (18,266):sparks(d,i,start,126,102,18,6,22)
@@ -466,7 +467,7 @@ def powpow(i,look=None):
     d=ImageDraw.Draw(im);p.d=d
     if z>.09:spinner(p,i,turn,spin)
     if 16<=i<296:
-        hold(im,palms,foreground,z)
+        hold(im,palms,foreground,z,snow=look=='elf')
     for start in (18,269):sparks(d,i,start,124,104,20,7,24)
     if i<32:
         candy(Pen(d,85+14*P(i,0,30),106-14*P(i,0,30),i*.13,H(i,6,16,23,31)),PINK)

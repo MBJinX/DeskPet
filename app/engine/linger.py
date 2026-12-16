@@ -48,7 +48,7 @@ def ease_breath(s, pose, note, anchor, tick, length):
         # closing blink in the original exit remains separated from it.
         center = round(length*(.54 if note=='cheeks' else .46))
         look = blink(tick/180, center/180, .9 if note=='tilt' else 1.06)
-    angle *= .72 if pose in ('cross','side','knees') and s=='classic' else 1
+    angle *= .72 if pose in ('cross','side','knees') and s!='chunky' else 1
     phase = .048*drift - .029*swell
     return phase,(tilt+angle, y+dy, chest+.59*dy-.23*drift, look, heat, smile, palms, guard)
 
@@ -69,7 +69,7 @@ def extend(s, key, pose, original):
             atlas.append(im)
         return ids[sig]
     def expose(u,acting,clock):
-        if s=='clove':
+        if s=='clove' and pose in ('stand','ledge'):
             import clove
             return clove.paint(pose,note,u,acting,clock/(n-1))
         if s=='chunky':im = small(pose,u,note,acting)

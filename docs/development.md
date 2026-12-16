@@ -45,7 +45,8 @@ python3.11 -m venv .venv
 | Clove 动作 | [时间轴](../app/engine/clove.py)、[日常](../app/engine/cloveplay.py)、[行走](../app/engine/clovewalk.py)、[蝴蝶特效](../app/engine/clovemagic.py)。 |
 | 待机、换装 | [affection.py](../app/engine/affection.py)、[linger.py](../app/engine/linger.py)、[dress.py](../app/engine/dress.py)、[motion.py](../app/engine/motion.py)。 |
 | 网页互动 | [player.html](../app/view/player.html) 是模板。[daily.js](../app/view/daily.js)、[flight.js](../app/view/flight.js)、[linger.js](../app/view/linger.js) 分别处理自由活动、巡游和停留时长。 |
-| Windows 和 Mac | [Windows](../app/windows) 内的 Daily.cs、Route.cs、Desktop.cs，及 [Mac](../app/mac) 内的 Pet.swift、Atlas.swift 和 main.swift。新增造型时同步检查两端的菜单顺序、点击区域和动作清单。 |
+| Windows | [Daily.cs](../app/windows/Daily.cs) 处理播放和两组独立计时器，Route.cs 定义姿势切换、动作分类与筛选，Desktop.cs 保存偏好。Library.xaml 与 Library.cs 负责面板，Check.cs 包含站坐与收藏回归测试。 |
+| Mac | [Pet.swift、Atlas.swift 和 main.swift](../app/mac)。新增造型时同步检查两端的菜单顺序、点击区域和动作清单。 |
 
 `app/atlas/index.json` 中，`skins` 的每个角色有默认姿势 `home` 和动作表 `clips`。图集按 `cols` 从左至右、从上至下排列，每格 160 × 160。前 `frames` 格是基本时间轴，原速 48 帧每秒。过渡动作可以反向读，换装按照 `swaps` 的出发和目标方向正放。随机停留用 `linger.tracks` 的格号，离开托腮时可用 `smileLink` 接入微笑。网页里的跨屏巡游由播放器解释轨迹，单个透明动图只展示画框内的角色。
 

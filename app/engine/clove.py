@@ -227,6 +227,21 @@ class Props:
             right=hand(117,90+3*w,a,'grip');left=hand(43,92-5*w,a,'flat')
         elif k=='bee':
             right=hand(116,94+1.6*w,a,'flat');left=touch(0,dx,dy,0,F(u,.495,.18))
+        elif k=='rope':
+            swing=sin(tau*3*max(0,min(1,(u-.12)/.75)))
+            left=hand(49,103-5*swing,a,'grip');right=hand(112,103-5*swing,a,'grip')
+        elif k=='hoop':
+            left=hand(47,85+5*w,a,'wave');right=hand(113,85-5*w,a,'wave')
+            angle=4*w
+        elif k=='basket':
+            right=hand(116,95+2*w,a,'point');left=hand(55,98,a,'rest')
+        elif k=='dandelion':
+            blow=H(u,.20,.38,.62,.78)
+            right=hand(113-19*blow,102-14*blow,a,'grip')
+            if blow>.7:lips='blow'
+        elif k=='skate':
+            left=hand(43,96-7*w,a,'flat');right=hand(116,91+6*w,a,'flat')
+            angle=5*w
         return body(0,dx,dy,angle,look,lips,warm,ch,hx,hy,(left,right),feet,wind=1.43*w)
 def frame(k,i):
     title,n,src,dst,kind=CLIPS[k]

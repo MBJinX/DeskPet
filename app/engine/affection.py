@@ -146,7 +146,9 @@ def sit(pose,u,key,act):
     a,y,ch,look,warm,smile,hands,guard=act
     p=tau*u;drift=-2.6*(a-1)+.39*sin(p)
     dx,dy=floor.add(floor.BODY[pose][1],(drift,y))
-    plate=head('classic',True,look,round(24*a),round(warm*3),smile)
+    style=floor.costume.get()
+    plate=(style.expression(look,a,warm,smile) if style else
+           head('classic',True,look,round(24*a),round(warm*3),smile))
     joints=[]
     for j,h in enumerate(hands):
         sh,el,palm=floor.ARMS[pose][j]
@@ -158,7 +160,9 @@ def sit(pose,u,key,act):
              sway=drift,flick=1.1*guard*sin(2*p-.7),joints=joints)
     for j,h in enumerate(hands):
         if h>.73:
-            pt=joints[j][2];put(pic,fingers(j),pt[0]-5,pt[1]-7)
+            pt=joints[j][2]
+            if style and style.name=='elf':elfhands.grip(pic,j,pt,'cup')
+            else:put(pic,fingers(j),pt[0]-5,pt[1]-7)
     return pic
 
 def half(skin,pose,u,key,act):
@@ -266,7 +270,8 @@ def small(pose,u,key,act):
         at=shift(mid,s*r*(1-.51*sin(pi*w)**2)*cos(turn),r*(1-.14*sin(pi*w)**2)*sin(turn))
         limbs.append((1,mid,at))
     im=big.sheet()
-    big.pose(im,h,dx,dy,tau*u*2,guard*.7,c,k,arms=limbs,flick=.53*guard*sin(tau*u))
+    big.pose(im,h,dx,dy,tau*u*2,guard*.7,c,k,arms=limbs,flick=.53*guard*sin(tau*u),
+             side=int(pose=='side'),ledge=int(pose=='ledge'))
     big.close_seams(im);out=big.sheet();big.stamp(out,im,0,1)
     return out
 
@@ -283,7 +288,7 @@ def blossom(kind,n):
     return tile.resize((n,max(3,round(n*13/15))),0)
 def dust(im,skin,pose,key,u):
     d=ImageDraw.Draw(im)
-    floor_y=18 if pose in ('cross','knees','side') and skin=='classic' else 0
+    floor_y=18 if pose in ('cross','knees','side') and skin!='chunky' else 0
     x=135 if skin!='chunky' else 143
     def twinkle(x,y,size,color):
         a=round(size)
@@ -323,7 +328,7 @@ def sample(s,pose,key,u):
     dust(im,s,pose,key,u)
     return cards.clean_card(im)
 def render(s,k):
-    _,n,pose,_,_=listing(s)[k]
+    _,n,pose,_,_=listing('classic' if floor.costume.get() else s)[k]
     note=k.split('-')[-1]
     first=base(s,pose)
     for i in range(n):

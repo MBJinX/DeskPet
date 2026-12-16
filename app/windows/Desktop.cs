@@ -18,6 +18,9 @@ namespace PixelJinx {
         public bool Top=true, Pass=false, Auto=true, HideForGames=true;
         public int X,Y;
         public bool Placed=false, Roam=false, Chimes=false, EdgeSeat=true;
+        public bool AutoPose=true, AutoTour=false, AutoLook=false;
+        public int Pace=1;
+        public List<string> Favorites=new List<string>(), Muted=new List<string>();
         static readonly string PathName=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "PixelJinxPet","daily48.json");
         public static Options Read() {
@@ -25,6 +28,9 @@ namespace PixelJinx {
                 var s=new JavaScriptSerializer().Deserialize<Options>(File.ReadAllText(PathName));
                 if (s!=null) {
                     if (Array.IndexOf(Desktop.Sizes,s.Size)<0) s.Size=160;
+                    if(s.Pace<0||s.Pace>2)s.Pace=1;
+                    if(s.Favorites==null)s.Favorites=new List<string>();
+                    if(s.Muted==null)s.Muted=new List<string>();
                     return s;
                 }
             } catch(IOException){} catch(UnauthorizedAccessException){} catch(ArgumentException){} catch(InvalidOperationException){}

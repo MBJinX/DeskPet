@@ -72,6 +72,7 @@ with tempfile.TemporaryDirectory(dir=exe.parent) as stage:
         elif ':' in arg and arg.split(':',1)[0] in ('/out','/r'):
             mode,path=arg.split(':',1)
             args[i]=mode+':"'+path+'"'
-    response.write_text('\n'.join(args+['Desktop.cs','Route.cs','Daily.cs','Check.cs','"'+str(src)+'"'])+'\n',encoding='utf-8-sig')
+    args.append('/resource:Library.xaml,Library.xaml')
+    response.write_text('\n'.join(args+['Desktop.cs','Route.cs','Daily.cs','Library.cs','Check.cs','"'+str(src)+'"'])+'\n',encoding='utf-8-sig')
     subprocess.run(csc+['/noconfig','@'+str(response)],cwd=HERE,check=True)
 print(exe)

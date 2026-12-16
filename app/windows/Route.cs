@@ -129,11 +129,7 @@ namespace PixelJinx {
         public bool Back;
         public Step(string key,bool reverse=false){Id=key;Back=reverse;}
     }
-    sealed class Section {
-        public string Name;
-        public string[] Ids;
-    }
-    enum Choice { Fresh, Body, Food, Play, Ambient }
+    enum Choice { Body, Food, Ambient }
 
     // Each pose has separate decks for clicks, snacks and ambient actions.
     sealed class Reactions {
@@ -149,10 +145,10 @@ namespace PixelJinx {
             }
             return a;
         }
-        public string Pick(Skin skin,string pose,Choice mode,bool roam=false) {
-            var all=skin.Choices(pose,mode,roam);
+        public string Pick(Skin skin,string pose,Choice mode) {
+            var all=skin.Choices(pose,mode);
             if(all.Length==0)return null;
-            var key=pose+"/"+mode+"/"+roam;
+            var key=pose+"/"+mode;
             List<string> deck;
             if(!decks.TryGetValue(key,out deck)||deck.Count==0){
                 var other=all.Where(id=>skin.Group(id)!="专属互动").ToArray();
@@ -170,97 +166,86 @@ namespace PixelJinx {
         }
     }
 
-    // Each segment starts and ends on an authored pose. The intermediate
-    // actions already end on their own first drawing, so there is no need to
-    // insert a full breathing loop between two related clips.
+    // Keep the catalog independent of the old art-pack labels and pose IDs.
+    static class Catalog {
+        public static readonly string[] Keys={"mood","daily","play","move","special"};
+        public static readonly string[] Names={"表情互动","日常生活","玩耍娱乐","移动探索","角色专属"};
+        public static string Category(Skin skin,string id){
+            Clip c=skin.clips[id];
+            if(c.Flies||c.path!=null||c.X(id)!=0||c.Y()!=0||id=="ride"||id=="parachute"||
+               id.StartsWith("jump-")||id=="skyhop"||id=="spring")return "move";
+            switch(skin.Group(id)){
+                case "走动":return "move";
+                case "专属互动":case "圣诞":return "special";
+                case "小表情":case "小心情":return "mood";
+                case "吃点心":case "放松":return "daily";
+                case "个人主页":
+                    if(id=="card-wink"||id=="card-laugh")return "mood";
+                    if(id=="card-doze"||id=="card-kick")return "daily";
+                    return id=="card-bubble"?"play":"special";
+                case "新互动":return skin.Seated?"play":"special";
+                default:return "play";
+            }
+        }
+        public static string PoseName(Skin skin,string id){
+            return id=="stand"?"站姿":skin.clips[id].label;
+        }
+        public static IEnumerable<string> Filter(Skin skin,Options options,bool stars,string group,string pose,string query){
+            string term=query.Trim();
+            foreach(string p in skin.Poses()){
+                if(pose!=null&&pose!=p)continue;
+                foreach(string id in skin.Actions(p)){
+                    if(stars&&!options.Favorites.Contains(options.Look+"/"+id))continue;
+                    if(group=="fun"?!skin.clips[id].fresh:group!=null&&Category(skin,id)!=group)continue;
+                    var label=skin.clips[id].label+" "+id+" "+PoseName(skin,p);
+                    if(term.Length==0||label.IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0)yield return id;
+                }
+            }
+        }
+    }
+
     sealed class IdleScenes {
         readonly Random dice;
         readonly Queue<string> recent=new Queue<string>();
-        string lastPose="";
-        static readonly string[][] themes={
-            "hello wink shy joy giggle".Split(' '),
-            "peek-around butterfly dandelion bloom bee chick".Split(' '),
-            "stretch cotton pancake tea snack fan".Split(' '),
-            "rain dandelion fan stretch".Split(' '),
-            "dance ribbon hoop solo party balloon".Split(' '),
-            "chomp orb vault catpaw shades".Split(' '),
-            "parcel tree bells snowbuddy candycane snowglobe".Split(' '),
-            "sketch camera kitten bubble".Split(' '),
-            "ukulele drums gamepad spinner blocks".Split(' '),
-            "pizza gamepad blocks bubble".Split(' '),
-            "story blanket cocoa nap".Split(' '),
-            "fireflies lantern snowglobe nap".Split(' '),
-            "bunny penguin blanket cocoa".Split(' '),
-            "letter airmail kite pinwheel".Split(' '),
-            "water fish yarn giggle sundae".Split(' '),
-            "card-kick card-wink card-laugh".Split(' '),
-            "card-bubble card-wink card-doze".Split(' '),
-            "hello peek duck monkey fishhug".Split(' '),
-            "bounce yoyo juggle rainbow bubble".Split(' '),
-            "robot jack static peek".Split(' '),
-            "melon burger donut arcade capsule".Split(' '),
-            "accordion musicbox music star comet".Split(' '),
-            "plane fish magic star".Split(' '),
-            "pillow book cocoa doze".Split(' '),
-            "shell lantern ghost kitten".Split(' '),
-            "snowjar snowman frog dino".Split(' ')
-        };
+        public static readonly string[] Levels={"安静","自然","活泼"};
+        public static readonly int[,] Seconds={{40,90,180,480},{12,30,60,180},{5,15,30,90}};
         public IdleScenes(Random random){dice=random;}
-        public int Interval(){return dice.Next(12000,24001);}
-        public void Clear(){recent.Clear();lastPose="";}
+        public int Interval(int pace,bool posture){
+            int col=posture?2:0;
+            return dice.Next(Seconds[pace,col]*1000,Seconds[pace,col+1]*1000+1);
+        }
+        public void Clear(){recent.Clear();}
         string Pick(string[] source){
+            if(source.Length==0)return null;
             var fresh=source.Where(id=>!recent.Contains(id)).ToArray();
             if(fresh.Length>0)source=fresh;
-            return source[dice.Next(source.Length)];
+            string choice=source[dice.Next(source.Length)];
+            recent.Enqueue(choice);
+            while(recent.Count>4)recent.Dequeue();
+            return choice;
         }
-        static string[] Safe(Skin skin,string pose){
-            return skin.Choices(pose,Choice.Ambient).Where(id=>{
-                Clip c=skin.clips[id];
-                return c.from==pose&&c.to==pose&&c.path==null&&!c.Flies&&
-                    c.light==null&&c.X(id)==0&&c.Y()==0&&skin.Group(id)!="走动";
-            }).ToArray();
+        // A posture is a new resting state, independent of the next action.
+        // Only a real window edge pins it. A freestanding ledge has its own shelf.
+        public string NextPose(Skin skin,string pose,bool pinned){
+            if(pinned)return null;
+            if(!skin.Seated&&pose!="stand")return "stand";
+            var seats=skin.Poses().Where(p=>p!=pose&&p!="stand").ToArray();
+            if(seats.Length>0)return seats[dice.Next(seats.Length)];
+            return skin.CanPerch?"ledge":null;
         }
-        public List<Step> Plan(Skin skin,string home,bool attached,bool roam){
-            // Walking is a separate, explicit opt-in. Neither a seated pet
-            // nor a window attachment can be carried away by it.
-            if(roam&&!attached&&home=="stand"&&dice.Next(6)==0){
-                var walks=skin.Choices(home,Choice.Ambient,true)
-                    .Where(k=>k.StartsWith("profile-")||k.StartsWith("walk-")).ToArray();
-                if(walks.Length>0)return skin.Route(home,Pick(walks),home);
-            }
-            string pose=home;
-            if(!attached&&home!="ledge"&&dice.Next(100)<48){
-                var choices=skin.Poses().Where(p=>p!=home&&p!="ledge"&&Safe(skin,p).Length>=2).ToArray();
-                if(choices.Length>1)choices=choices.Where(p=>p!=lastPose).ToArray();
-                if(choices.Length>0)pose=choices[dice.Next(choices.Length)];
-            }
-            var pool=Safe(skin,pose);
-            if(pool.Length<2)return new List<Step>();
-            lastPose=pose;
-            string hello=pool.FirstOrDefault(s=>s.EndsWith("tilt"));
-            var series=new List<string>{recent.Count==0&&hello!=null?hello:Pick(pool)};
-            int count=Math.Min(pool.Length,dice.Next(2,4));
-            var related=themes.Where(g=>g.Contains(series[0])).SelectMany(g=>g).Distinct().ToArray();
-            while(series.Count<count){
-                var rest=pool.Except(series).ToArray();
-                if(series.Any(k=>skin.Group(k)=="小心情")&&rest.Any(k=>skin.Group(k)!="小心情"))
-                    rest=rest.Where(k=>skin.Group(k)!="小心情").ToArray();
-                if(rest.Length==0)break;
-                var near=rest.Where(related.Contains).ToArray();
-                if(recent.Count==0&&series.Count==1){
-                    var featured=rest.Where(k=>skin.Group(k)=="专属互动").ToArray();
-                    if(featured.Length>0)near=featured;
+        public string Activity(Skin skin,string pose,Options opt,bool attached){
+            if(pose==skin.home&&!attached){
+                if(opt.AutoTour&&skin.TourLabel()!=null&&dice.Next(10)==0)return "ride";
+                if(opt.Roam&&dice.Next(6)==0){
+                    var walks=skin.Actions(pose).Where(k=>k.StartsWith("profile-")||k.StartsWith("walk-")).ToArray();
+                    if(walks.Length>0)return Pick(walks);
                 }
-                if(near.Length==0)near=rest.Where(id=>skin.Group(id)==skin.Group(series[0])).ToArray();
-                series.Add(Pick(near.Length>0?near:rest));
             }
-            var path=skin.Path(home,pose);
-            foreach(string id in series){
-                path.Add(new Step(id));recent.Enqueue(id);
-                while(recent.Count>4)recent.Dequeue();
-            }
-            path.AddRange(skin.Path(pose,home));path.Add(new Step(home));
-            return path;
+            return Pick(skin.Choices(pose,Choice.Ambient).Where(id=>{
+                var c=skin.clips[id];
+                string category=Catalog.Category(skin,id);
+                return category!="move"&&!opt.Muted.Contains(category)&&c.to==pose&&c.light==null;
+            }).ToArray());
         }
     }
 
@@ -365,7 +350,7 @@ namespace PixelJinx {
         public bool CanPerch {
             get{
                 Clip transition;
-                return home=="stand"&&HasPose("ledge")&&clips.TryGetValue("on-edge",out transition)
+                return HasPose("ledge")&&clips.TryGetValue("on-edge",out transition)
                     &&transition.kind=="transition"&&transition.from==home&&transition.to=="ledge";
             }
         }
@@ -380,32 +365,16 @@ namespace PixelJinx {
         string[] Available(IEnumerable<string> ids){
             return ids.Where(id=>clips.ContainsKey(id)&&clips[id].kind=="action").ToArray();
         }
-        public string[] Directions(){
-            return Available(new[]{clips.ContainsKey("profile-left")?"profile-left":"walk-left",
-                clips.ContainsKey("profile-right")?"profile-right":"walk-right","approach",
-                clips.ContainsKey("depart")?"depart":"away","turn"});
-        }
-        public Section Spotlight(string pose){
-            if(Seated){
-                var keys=pose=="cross"?new[]{"musicbox","arcade","magic","fish","accordion"}:
-                    pose=="knees"?new[]{"snowjar","kitten","dino","frog","lantern"}:
-                    new[]{"fishhug","monkey","peek","duck","robot"};
-                return new Section{Name="坐姿互动",Ids=Available(keys)};
-            }
-            var special=Poses().SelectMany(Actions).Where(id=>Group(id)=="专属互动").ToArray();
-            if(special.Length>0)return new Section{Name="专属互动",Ids=special};
-            bool holiday=Actions(home).Any(k=>Group(k)=="圣诞");
-            var curated=holiday?
-                new[]{"tree","snowglobe","parcel","vault","skyhop","spring","bells","candycane","snowbuddy","ride","parachute","fire","fishbones"}:
-                new[]{"shoulder","powpow","vault","fishbones","fire","fire-left","ride","parachute","jump-up","jump-down","skyhop","spring","orb","chomp"};
-            return new Section{Name=holiday?"圣诞派对":"飞行与新互动",Ids=Available(curated)};
-        }
         public string SideReaction(bool left,string pose){
+            if(pose=="ledge"){
+                if(clips.ContainsKey("card-magic"))return left?"card-magic":"card-bubble";
+                return Available(left?new[]{"fire-left","card-kick"}:new[]{"fire","card-bubble","card-wink"}).FirstOrDefault();
+            }
+            if(pose=="side")return left?"pinwheel":"send-off";
             if(Seated){
                 var pair=pose=="cross"?new[]{"magic","accordion"}:pose=="knees"?new[]{"kitten","lantern"}:new[]{"monkey","bubble"};
                 return Gesture(pair[left?0:1],pose);
             }
-            if(pose=="ledge")return Available(left?new[]{"fire-left","card-magic","card-kick"}:new[]{"fire","card-bubble","card-wink"}).FirstOrDefault();
             if(!clips.ContainsKey("braid"))return Available(left?new[]{"mist","orb","hello"}:new[]{"butterfly-kiss","butterfly","wink"}).FirstOrDefault();
             return Gesture(left?"braid":"butterfly",pose);
         }
@@ -432,28 +401,15 @@ namespace PixelJinx {
                 default: return "小表情";
             }
         }
-        public IEnumerable<Section> Sections(string pose){
-            string[] order={"专属互动","小心情","新互动","圣诞","个人主页","趣味动作","吃点心","小伙伴","玩一会","放松","小表情","走动"};
-            foreach(var group in Actions(pose).GroupBy(Group).OrderBy(g=>Rank(order,g.Key)).ThenBy(g=>g.Key)){
-                var rows=group.OrderByDescending(id=>clips[id].fresh).ToArray();
-                for(int start=0;start<rows.Length;start+=12){
-                    var suffix=rows.Length>12?" "+(1+start/12):"";
-                    yield return new Section{Name=group.Key+suffix,Ids=rows.Skip(start).Take(12).ToArray()};
-                }
-            }
-        }
-        public string[] Choices(string pose,Choice mode,bool roam=false){
-            var local=Actions(pose).Where(id=>id!="ride"&&!clips[id].Flies).Where(id=>(Group(id)!="走动"&&clips[id].X(id)==0&&clips[id].Y()==0)||
-                (mode==Choice.Ambient&&roam&&(id.StartsWith("walk-")||id.StartsWith("profile-")))).ToArray();
+        public string[] Choices(string pose,Choice mode){
+            var local=Actions(pose).Where(id=>id!="ride"&&!clips[id].Flies&&Group(id)!="走动"&&
+                clips[id].X(id)==0&&clips[id].Y()==0).ToArray();
             switch(mode) {
-                case Choice.Fresh:
-                    var newer=local.Where(id=>clips[id].fresh).ToArray();
-                    return newer.Length==0?local:newer;
                 case Choice.Ambient: case Choice.Body:
                     return local.Where(id=>id!="pet"&&!id.StartsWith("pet-")&&id!="heart"&&id!="pout"&&
                         id!="lift"&&(mode!=Choice.Ambient||(id!="braid"&&clips[id].path==null))).ToArray();
-                case Choice.Food: case Choice.Play:
-                    var groups=mode==Choice.Food?new[]{"吃点心"}:new[]{"玩一会","小伙伴","专属互动","新互动","圣诞","个人主页"};
+                case Choice.Food:
+                    var groups=new[]{"吃点心"};
                     var here=local.Where(id=>groups.Contains(Group(id))).ToArray();
                     if(here.Length>0)return here;
                     foreach(var p in Poses().Where(p=>p!=pose).OrderBy(p=>Path(pose,p).Count)){
