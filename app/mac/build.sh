@@ -25,9 +25,10 @@ ditto --norsrc --noextattr "$ATLAS" "$ASSETS/atlas"
 cp "$SOURCE"/../view/sfx/swirl*.wav "$ASSETS/"
 # Local artwork iterations can reuse a verified build of the same sources.
 # Both the bundled resources and all previews are always rebuilt and checked.
+SWIFT_SOURCES=("$SOURCE"/{Activity,Atlas,ActionPanel,Pet,main}.swift)
 CACHED=""
 if [[ "${JINX_REUSE_COMPILER_OUTPUT:-0}" == 1 ]]; then
-    KEY="$({ xcrun swiftc -version; xcrun --show-sdk-version; shasum -a 256 "$SOURCE"/{build.sh,Atlas.swift,Pet.swift,main.swift}; } | shasum -a 256 | cut -d' ' -f1)"
+    KEY="$({ xcrun swiftc -version; xcrun --show-sdk-version; shasum -a 256 "$SOURCE/build.sh" "${SWIFT_SOURCES[@]}"; } | shasum -a 256 | cut -d' ' -f1)"
     CACHED="$BUILD/pet-$KEY"
 fi
 if [[ -n "$CACHED" && -x "$CACHED" && -f "$CACHED.sha256" ]] && \
@@ -36,7 +37,7 @@ if [[ -n "$CACHED" && -x "$CACHED" && -f "$CACHED.sha256" ]] && \
 else
     for ARCH in arm64 x86_64; do
         xcrun swiftc -parse-as-library -O -whole-module-optimization -module-cache-path "$BUILD/ModuleCache" \
-          -target "$ARCH-apple-macosx12.0" "$SOURCE/Atlas.swift" "$SOURCE/Pet.swift" "$SOURCE/main.swift" \
+          -target "$ARCH-apple-macosx12.0" "${SWIFT_SOURCES[@]}" \
           -o "$STAGE/$ARCH"
     done
     xcrun lipo -create "$STAGE/arm64" "$STAGE/x86_64" -output "$BINARY"

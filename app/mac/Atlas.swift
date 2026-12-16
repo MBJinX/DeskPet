@@ -75,8 +75,6 @@ struct ActionSection {
 // the next surprise. Finish a round before reshuffling, with new cels first.
 struct Reactions {
     private var decks: [String: [String]] = [:]
-    private var outings: [String: [String]] = [:]
-    private var introductions = Set<String>()
     var last = ""
 
     mutating func pick(_ kind: Choice, skin: Skin, pose: String) -> String? {
@@ -90,10 +88,6 @@ struct Reactions {
             deck = featured.shuffled() + other.filter { skin.clips[$0]?.fresh == true }.shuffled()
                  + other.filter { skin.clips[$0]?.fresh != true }.shuffled()
         }
-        if kind == .ambient && deck.count == options.count,
-           let lead = deck.firstIndex(where: { $0.hasSuffix("tilt") }) {
-            deck.swapAt(0,lead)
-        }
         if deck.first == last, options.count > 1 {
             if deck.count > 1 { deck.swapAt(0, 1) }
             else if let other = options.first(where: { $0 != last }) {
@@ -106,47 +100,6 @@ struct Reactions {
         return last
     }
 
-    // Each round visits the local pose twice and each reachable sitting
-    // pose once. A window seat has its own short repertoire.
-    mutating func interlude(skin: Skin, pose: String, perched: Bool) -> [Step]? {
-        let anchored = perched || pose == "ledge"
-        let root = anchored ? "ledge" : pose
-        let available = skin.poses.filter { id in
-            if anchored && id != "ledge" { return false }
-            if !anchored && id == "ledge" { return false }
-            if skin.home == "seat" && !["seat","cross","knees"].contains(id) { return false }
-            return skin.choices(.ambient, at: id).count >= 2 && skin.route(from: pose, to: id) != nil
-        }
-        guard available.contains(root), !perched || pose == "ledge" else { return nil }
-        var rounds = outings[root] ?? []
-        if rounds.isEmpty { rounds = (available + [root]).shuffled() }
-        let place = rounds.removeFirst()
-        outings[root] = rounds
-        guard let first = pick(.ambient, skin: skin, pose: place),
-              let intro = skin.route(from: pose, to: place),
-              let outro = skin.route(from: place, to: pose) else { return nil }
-        var ids = [first]
-        var pool = skin.choices(.ambient, at: place).filter { $0 != first }
-        let introduce = introductions.insert(place).inserted
-        let count = Int.random(in: 2...3)
-        while ids.count < count, !pool.isEmpty {
-            // Pair a subtle expression with a different activity. Don't
-            // repeatedly lift both hands to the cheeks within one scene.
-            if ids.contains(where: { skin.group($0) == "小心情" }),
-               pool.contains(where: { skin.group($0) != "小心情" }) {
-                pool.removeAll { skin.group($0) == "小心情" }
-            }
-            let topic = skin.theme(first)
-            let related = pool.filter { skin.theme($0) == topic }
-            let featured = introduce && ids.count == 1 ? pool.filter { skin.group($0) == "专属互动" } : []
-            let options = !featured.isEmpty ? featured : (related.isEmpty ? pool : related)
-            guard let id = options.randomElement() else { break }
-            ids.append(id)
-            pool.removeAll { $0 == id }
-        }
-        last = ids.last!
-        return intro + ids.map { Step(key: $0) } + outro + [Step(key: pose)]
-    }
 }
 
 struct Skin: Decodable {
@@ -189,14 +142,14 @@ struct Skin: Decodable {
     // Keep the old curated shortcuts, and let each new appearance supply
     // its own headline gestures. A missing clip never creates a dead row.
     func spotlight(at pose: String) -> ActionSection {
+        let all = poses.flatMap { actions(at: $0) }
+        let special = all.filter { group($0) == "专属互动" }
         if seated {
             let sit = ["seat": ["fishhug","monkey","peek","duck","robot"],
                        "cross": ["musicbox","arcade","magic","fish","accordion"],
                        "knees": ["snowjar","kitten","dino","frog","lantern"]]
-            return ActionSection(name: "坐姿互动", ids: available(sit[pose] ?? []))
+            return ActionSection(name: "坐姿互动", ids: available(sit[pose] ?? []) + special)
         }
-        let all = poses.flatMap { actions(at: $0) }
-        let special = all.filter { group($0) == "专属互动" }
         if !special.isEmpty { return ActionSection(name: "专属互动", ids: special) }
         let holiday = actions(at: home).contains { group($0) == "圣诞" }
         let curated = holiday
@@ -206,11 +159,14 @@ struct Skin: Decodable {
     }
     func sideReaction(left: Bool, at pose: String) -> String? {
         let pair: [String]
-        if seated {
-            pair = pose == "cross" ? ["magic","accordion"] : pose == "knees" ? ["kitten","lantern"] : ["monkey","bubble"]
-        } else if pose == "ledge" {
-            pair = left ? ["fire-left","card-magic","card-kick"] : ["fire","card-bubble","card-wink"]
+        if pose == "ledge" {
+            if clips["card-magic"] != nil { return left ? "card-magic" : "card-bubble" }
+            pair = left ? ["fire-left","card-kick"] : ["fire","card-bubble","card-wink"]
             return available(pair).first
+        } else if pose == "side" {
+            pair = ["pinwheel", "send-off"]
+        } else if seated {
+            pair = pose == "cross" ? ["magic","accordion"] : pose == "knees" ? ["kitten","lantern"] : ["monkey","bubble"]
         } else if clips["braid"] == nil {
             pair = left ? ["mist","orb","hello"] : ["butterfly-kiss","butterfly","wink"]
             return available(pair).first
@@ -218,23 +174,8 @@ struct Skin: Decodable {
         return gesture(pair[left ? 0 : 1], at: pose)
     }
     var canPerch: Bool {
-        home == "stand" && clips["ledge"]?.kind == .pose &&
+        clips["ledge"]?.kind == .pose &&
         clips["on-edge"]?.kind == .transition && clips["on-edge"]?.from == home && clips["on-edge"]?.to == "ledge"
-    }
-    func theme(_ id: String) -> String {
-        if id.hasSuffix("tilt") { return "花园" }
-        if id.hasSuffix("cheeks") { return "晚安" }
-        if id.hasSuffix("beaming") { return "打招呼" }
-        switch id {
-        case "dance", "solo", "music", "ukulele", "drums", "accordion", "musicbox", "bells": return "音乐"
-        case "stretch", "rope", "hoop", "basket", "skate", "ribbon", "joy", "bounce": return "运动"
-        case "nap", "doze", "lie", "blanket", "book", "story", "lantern", "fireflies", "cocoa", "pillow": return "晚安"
-        case "peek-around", "butterfly", "chick", "bee", "bloom", "dandelion", "water", "kite", "pinwheel": return "花园"
-        case "gamepad", "arcade", "blocks", "spinner", "robot", "jack", "juggle", "yoyo": return "玩具"
-        case "card-kick", "card-wink", "card-laugh": return "打招呼"
-        case "card-doze", "card-bubble": return "发呆"
-        default: return group(id)
-        }
     }
     var poses: [String] {
         let order = [home, "cross", "knees", "side"]
@@ -288,15 +229,12 @@ struct Skin: Decodable {
         case .fresh:
             let fresh = local.filter { clips[$0]?.fresh == true }
             return fresh.isEmpty ? local : fresh
-        case .body:
-            return local.filter { !["pout", "heart", "pet"].contains($0) && !$0.hasPrefix("pet-") }
-        case .ambient:
+        case .body, .ambient:
             return local.filter { id in
-                guard let c = clips[id], c.to == pose, c.path == nil, c.light == nil,
-                      c.travel(id) == .zero, c.source == nil, c.target == nil else { return false }
-                if pose == "ledge" { return id.hasPrefix("card-") || group(id) == "专属互动" }
-                return !["pout", "heart", "pet", "braid", "ride", "vault", "lift", "turn"].contains(id)
-                    && !id.hasPrefix("pet-")
+                guard !["pout","heart","pet","lift"].contains(id), !id.hasPrefix("pet-") else { return false }
+                guard kind == .ambient else { return true }
+                guard let c = clips[id] else { return false }
+                return id != "braid" && c.to == pose && c.path == nil && c.light == nil
             }
         case .food, .play:
             let categories = kind == .food ? ["吃点心"] : ["玩一会", "小伙伴", "专属互动", "新互动", "圣诞", "个人主页"]
@@ -468,17 +406,18 @@ struct Playback {
     }
     var travel: CGPoint { clip.travel(step.key) }
 
-    mutating func startAmbient(_ sequence: [Step], at now: TimeInterval) {
-        guard !dragging, !changing, clip.kind == .pose, sequence.count >= 3,
-              sequence.last == step, sequence.allSatisfy({ skin.clips[$0.key] != nil }) else { return }
+    mutating func startAmbient(_ goal: String, at now: TimeInterval) {
+        guard !dragging, !changing, clip.kind == .pose, goal != step.key,
+              let plan = skin.plan(from: step.key, goal: goal, returnTo: step.key),
+              plan.count > 1 else { return }
         playingAmbient = true
-        next = sequence
+        next = plan
         step = next.removeFirst()
         started = now
         rate = 1
     }
 
-    // Cancel the remaining story on input. An unfinished posture change
+    // Stop an idle action on input. An unfinished posture change
     // keeps its current drawing and finishes quickly before the new cue.
     mutating func interruptAmbient(at now: TimeInterval) {
         guard playingAmbient else { return }
@@ -668,7 +607,7 @@ private func auditStories(_ skin: Skin, fps: Int) throws -> Int {
     for pose in skin.poses where skin.choices(.ambient, at: pose).count >= 2 {
         for id in skin.actions(at:pose) where id.hasSuffix("cheeks") {
             var probe = Playback(skin, fps:fps, at:0, pose:pose)
-            probe.startAmbient([Step(key:id),Step(key:pose),Step(key:pose)], at:0)
+            probe.startAmbient(id, at:0)
             guard let links = probe.clip.smileLink, links.count == probe.clip.cellCount,
                   !probe.smile(at:0,cell:0), probe.smile(at:2,cell:96),
                   probe.frame(at:2) == links[96], probe.step.key.hasSuffix("beaming"),
@@ -677,49 +616,45 @@ private func auditStories(_ skin: Skin, fps: Int) throws -> Int {
             guard probe.step.key==pose else { throw PetError("微笑未回位 " + pose) }
             print("Smile OK  " + skin.label + "/" + pose)
         }
-        var reactions = Reactions(), visited: Set<String> = []
+        var schedule = IdleSchedule()
+        var options = PetOptions()
+        schedule.arrive(pose, at: 0, pace: options.pace)
+        let fixedDeadline = schedule.poseAt
+        var recent = [String]()
         for pass in 0..<20 {
-            guard let plan = reactions.interlude(skin: skin, pose: pose, perched: pose == "ledge"),
-                  plan.last == Step(key: pose) else { throw PetError("空闲动作未返回 " + pose) }
-            var p = Playback(skin, fps: fps, at: 0, pose: pose)
-            p.startAmbient(plan, at: 0)
-            guard p.playingAmbient else { throw PetError("连续动作没有启动") }
-            var last = pose, actions: Set<String> = []
-            repeat {
-                let c = p.clip, key = p.step.key
-                guard (p.step.reversed ? c.to : c.from) == last, p.travel == .zero, c.air == nil,
-                      c.path == nil, c.light == nil, !p.changing,
-                      pose != "ledge" || (c.from == "ledge" && c.to == "ledge") else {
-                    throw PetError("空闲时发生位移或姿势断开 " + key)
-                }
-                if c.kind == .action {
-                    guard actions.insert(key).inserted, skin.choices(.ambient, at: c.from).contains(key),
-                          pose != "ledge" || key.hasPrefix("card-") || skin.group(key) == "专属互动"
-                    else { throw PetError("空闲动作重复或越界 " + key) }
-                    visited.insert(c.from)
-                }
-                last = p.settlingPose
-                if pass < 2 && p.playingAmbient {
-                    var pressed = p
-                    let t = p.started + 0.071
-                    pressed.interruptAmbient(at: t)
-                    guard !pressed.playingAmbient,
-                          !pressed.next.contains(where: { skin.clips[$0.key]?.kind == .action }) else {
-                        throw PetError("手动操作没有打断空闲动作")
-                    }
-                    while pressed.advance(at: 1_000) {}
-                    guard pressed.step.key == pose else { throw PetError("打断后姿势错误") }
-                }
-            } while p.advance(at: 1_000)
-            guard (2...3).contains(actions.count), p.step.key == pose, p.next.isEmpty, !p.playingAmbient
-                else { throw PetError("动作组合长度或终点错误") }
+            schedule.actionAt = 0
+            guard case let .action(id) = schedule.next(at: 0, skin: skin, pose: pose, options: options,
+                    onWindow: pose == "ledge", attached: pose == "ledge", otherLooks: []),
+                  let c = skin.clips[id], c.from == pose, c.to == pose, c.light == nil,
+                  skin.category(id) != .move, schedule.poseAt == fixedDeadline,
+                  !recent.contains(id) else { throw PetError("空闲动作或计时错误 " + pose) }
+            recent = Array((recent + [id]).suffix(4))
+            var player = Playback(skin, fps: fps, at: 0, pose: pose)
+            player.startAmbient(id, at: 0)
+            guard player.playingAmbient && player.step.key == id else { throw PetError("空闲动作未启动") }
+            if pass % 2 == 0 { player.interruptAmbient(at: 0.1) }
+            while player.advance(at: 1_000) {}
+            guard !player.playingAmbient, player.step.key == pose, player.next.isEmpty else {
+                throw PetError("空闲动作未返回 " + pose)
+            }
             count += 1
         }
-        let expected = skin.poses.filter { candidate in
-            (pose == "ledge" ? candidate == pose : candidate != "ledge") &&
-            skin.choices(.ambient, at: candidate).count >= 2
+        options.muted = Set(Category.allCases)
+        schedule.actionAt = 0
+        guard schedule.next(at: 1, skin: skin, pose: pose, options: options,
+                            onWindow: false, attached: false, otherLooks: []) == nil else {
+            throw PetError("禁用分类依然播放")
         }
-        guard visited == Set(expected) else { throw PetError("空闲动作未轮换姿势 " + pose) }
+        schedule.poseAt = 0
+        guard schedule.next(at: 1, skin: skin, pose: pose, options: options,
+                            onWindow: true, attached: true, otherLooks: []) == nil else {
+            throw PetError("离开了窗口上沿")
+        }
+        schedule.poseAt = 0
+        guard case let .pose(target) = schedule.next(at: 1, skin: skin, pose: pose, options: options,
+                    onWindow: false, attached: false, otherLooks: []),
+              target != pose, skin.seated ? target != "stand" : ((target == "stand") != (pose == "stand"))
+        else { throw PetError("姿势轮换不正确 " + pose) }
     }
     return count
 }
@@ -738,6 +673,7 @@ func audit(_ library: Library) throws {
     print("Roster OK  \(looks.joined(separator: " → "))  \(pairs.count) exchanges")
     for key in looks {
         let skin = index.skins[key]!
+        try auditActivity(skin, key: key)
         let stories = try auditStories(skin, fps: index.fps)
         print("Idle OK  \(key)  \(stories) sequences")
         let count = skin.clips.values.reduce(0) { $0 + $1.frames }

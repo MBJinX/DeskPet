@@ -30,6 +30,14 @@ def archive(name, files):
     print(output, flush=True)
 
 
+def archive_mac(bundle, readme):
+    # ZipFile sets the UTF-8 filename flag and carries the executable's Unix mode.
+    files = [(p, p.relative_to(bundle.parent)) for p in sorted(bundle.rglob('*')) if p.is_file()]
+    if not (bundle / 'Contents/MacOS/JinxPet').is_file():
+        raise FileNotFoundError(bundle)
+    archive('DeskPet-macOS-universal.zip', [*files, (readme, 'README.txt')])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('target', choices=('windows', 'mac', 'web', 'art', 'assets'))
@@ -55,8 +63,7 @@ def main():
         archive('DeskPet-Windows-x64.zip', [(exe, exe.name), (readme, 'README.txt')])
     elif args.target == 'mac':
         run('bash', 'mac/build.sh', 'atlas')
-        bundle = APP / 'mac/build/金克丝桌宠.app'
-        run('ditto', '-c', '-k', '--sequesterRsrc', '--keepParent', bundle, DIST / 'DeskPet-macOS-universal.zip')
+        archive_mac(APP / 'mac/build/金克丝桌宠.app', readme)
     elif args.target == 'web':
         py('view/compile.py')
         py('view/closeup.py')

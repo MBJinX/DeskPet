@@ -5,17 +5,18 @@ import ImageIO
 @MainActor
 private final class PetView: NSView {
     var mirroredCel = false { didSet { if oldValue != mirroredCel { needsDisplay = true } } }
-    var shelf = false { didSet { if oldValue != shelf { needsDisplay = true } } }
+    var shelfWidth = 0 { didSet { if oldValue != shelfWidth { needsDisplay = true } } }
+    var shelf: Bool { shelfWidth > 0 }
     var look = "" { didSet { if oldValue != look { needsDisplay = true } } }
-    private var trim: (glint:Int, face:Int, shade:Int) {
+    private var trim: (stripe: Int, face: Int, edge: Int, glint: Int) {
         switch look {
-        case "elf": return (0xffce57,0x257277,0x164450)
-        case "heartseeker": return (0xffe4e8,0xda4779,0x8f3460)
-        case "star": return (0xffed9e,0xb267ce,0x62388f)
-        case "crimson": return (0xffe2c1,0xb0324f,0x632946)
-        case "firecracker": return (0xffda67,0xdb482b,0x84283a)
-        case "clove": return (0x9efae7,0x9b6cc9,0x533b84)
-        default: return (0x9ef7ff,0x428dd6,0x493e87)
+        case "elf": return (0xffce57,0x257277,0x164450,0xb8fff0)
+        case "heartseeker": return (0xffe4e8,0xda4779,0x8f3460,0xffa6ae)
+        case "star": return (0xffed9e,0xb267ce,0x62388f,0xffd1f3)
+        case "crimson": return (0xffe2c1,0xb0324f,0x632946,0xff8b76)
+        case "firecracker": return (0xffda67,0xdb482b,0x84283a,0xffb776)
+        case "clove": return (0x9efae7,0x9b6cc9,0x533b84,0xf8b7ed)
+        default: return (0x7bf8ff,0x554c88,0x3a315e,0xaea6ff)
         }
     }
     weak var owner: Pet?
@@ -36,17 +37,30 @@ private final class PetView: NSView {
                                blue: CGFloat(rgb & 255)/255, alpha: 1)
                 g.fill(CGRect(x: x,y: 160-y-h,width: w,height: h))
             }
-            pixels(36,120,88,9,0x160e31)
-            pixels(34,122,92,5,0x160e31)
-            let colors = trim
-            pixels(38,121,84,2,colors.glint)
-            pixels(36,123,88,2,colors.face)
-            pixels(38,125,84,2,colors.shade)
-            for x in [40,112] {
-                pixels(x,121,8,6,0x160e31)
-                pixels(x+1,121,6,2,0xffe894)
-                pixels(x+1,123,6,3,0xe28439)
-                pixels(x+2,123,2,2,0xffcd49)
+            let colors = trim, ink = 0x21173d
+            for y in 117..<120 {
+                let span = min(shelfWidth - 2, 23) - (120-y)
+                if span > 0 { pixels(80-span, y, span*2, 1, ink) }
+                if span > 1 && y > 117 { pixels(81-span, y, span*2-2, 1, y == 118 ? colors.face : colors.edge) }
+            }
+            for row in 0...10 {
+                let span = shelfWidth - [3,1,0,0,0,0,0,0,0,2,3][row]
+                guard span > 0 else { continue }
+                let y = 120 + row
+                pixels(80-span, y, 2*span, 1, ink)
+                guard row > 0, row < 10, span > 1 else { continue }
+                let tone = row == 1 ? colors.stripe : row == 2 ? 0xfff6db :
+                    (row == 3 || row >= 8 ? colors.edge : colors.face)
+                pixels(81-span, y, 2*span-2, 1, tone)
+                for sign in [-1,1] {
+                    func accent(_ offset: Int, _ length: Int, _ rgb: Int) {
+                        let n = min(length, span-offset)
+                        guard n > 0 else { return }
+                        pixels(sign < 0 ? 80-span+offset : 80+span-offset-n, y, n, 1, rgb)
+                    }
+                    if row >= 5 && row < 7 { accent(3, 3, 0xffce57) }
+                    if row == 5 { accent(8, 8, colors.glint) }
+                }
             }
             g.restoreGState()
         }
@@ -63,7 +77,9 @@ private final class PetView: NSView {
     override func mouseUp(with event: NSEvent) { owner?.release(event) }
     override func rightMouseDown(with event: NSEvent) {
         guard let owner = owner else { return }
-        NSMenu.popUpContextMenu(owner.makeMenu(), with: event, for: self)
+        if event.modifierFlags.contains(.option) {
+            NSMenu.popUpContextMenu(owner.makeMenu(), with: event, for: self)
+        } else { owner.toggleControls() }
     }
 }
 
@@ -227,18 +243,19 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var manualPause = false
     private var hidden = false
     private var pausedAt: TimeInterval?
-    private var passThrough = false
-    private var chimesOn = UserDefaults.standard.bool(forKey: "wardrobeSounds")
+    private var options = PetOptions()
+    private var controls: ActionPanel?
+    private var fullscreen = false
+    private var fullscreenTimer: Timer?
+    private var concealed: Bool { hidden || fullscreen }
+    private var idle = IdleSchedule()
     private lazy var chimes: [NSSound] = (0...2).compactMap { n in
         guard let url = Bundle.main.url(forResource: "swirl" + String(n), withExtension: "wav")
             else { return nil }
         return NSSound(contentsOf: url, byReference: false)
     }
-    private var automatic = true
-    private var perchEnabled = (UserDefaults.standard.object(forKey: "sitOnDrop") as? Bool) ?? true
     private var perch: Perch?
     private var nextWindowCheck: TimeInterval = 0
-    private var nextAmbient = 0.0
     private var reactions = Reactions()
     private var menuVisible = false
     private var pointer: Press?
@@ -251,7 +268,7 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var walkAnchor = CGPoint.zero
     private var walkLimits = CGRect.zero
     private let testing: Bool
-    private static let sizes: [Int] = [80, 120, 160, 200, 240, 320]
+    static let sizes: [Int] = [80, 120, 160, 200, 240, 320]
     private struct SavedPosition: Codable {
         let look, pose: String
         let x, y: CGFloat
@@ -274,7 +291,7 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let base = flying || play.clip.path != nil || play.clip.light != nil ? walkAnchor : panel.frame.origin
         let pose = perch.map { play.skin.freePose($0.restore) } ?? play.rest
         let saved = SavedPosition(look:name, pose:pose, x:base.x, y:base.y,
-                                  side:Int(size.rounded()), automatic:automatic)
+                                  side:Int(size.rounded()), automatic:options.automatic)
         return try? JSONEncoder().encode(saved)
     }
     private func savePosition() {
@@ -293,6 +310,7 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         self.play = initial
         self.sheet = try library.open(initial.clip)
         self.testing = testing
+        if !testing { options = .load(.standard, automatic: saved?.automatic ?? true) }
         super.init()
     }
 
@@ -309,8 +327,8 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         panel.isReleasedWhenClosed = false
         panel.hidesOnDeactivate = false
         panel.isFloatingPanel = true
-        panel.level = .floating
-        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+        panel.level = options.alwaysOnTop ? .floating : .normal
+        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
         panel.isMovable = false
         panel.ignoresMouseEvents = true
         trail.isReleasedWhenClosed=false
@@ -325,7 +343,6 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         sprite.layer?.minificationFilter = .nearest
         panel.contentView = sprite
         if let saved = Self.previousPosition(testing:testing) {
-            automatic = saved.automatic
             panel.setFrame(CGRect(x:saved.x, y:saved.y, width:CGFloat(saved.side), height:CGFloat(saved.side)), display:false)
             if NSScreen.screens.contains(where: { $0.visibleFrame.contains(panel.frame.center) }) { bringOnscreen() }
             else { resetPosition() }
@@ -337,14 +354,17 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         else {
             let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
             status.button?.image = heartIcon()
-            status.button?.toolTip = "金克丝与 Clove · 切换角色、做动作、找回桌宠"
-            status.menu = makeMenu()
+            status.button?.toolTip = "金克丝与 Clove · 单击找回，右键选动作"
+            status.button?.target = self
+            status.button?.action = #selector(statusPressed)
+            status.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
             item = status
         }
         panel.orderFrontRegardless()
         play.started = CACurrentMediaTime()
         restartClock()
-        delayAmbient()
+        idle.arrive(play.rest, at: now, pace: options.pace)
+        monitorFullscreen()
         refresh()
         if testing { checkUI() }
     }
@@ -363,6 +383,8 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     func applicationWillTerminate(_ notification: Notification) {
         savePosition()
+        fullscreenTimer?.invalidate()
+        controls?.close()
         timer?.invalidate()
         clickTimer?.invalidate()
         if let item = item { NSStatusBar.system.removeStatusItem(item) }
@@ -417,7 +439,7 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func restartClock() {
         timer?.invalidate()
         timer = nil
-        if hidden { return }
+        if concealed { return }
         // A little scheduling room avoids missed cels when a timer ticks on
         // either side of an exact 1/48 second boundary. The film clock is 48 Hz.
         let hz = manualPause ? 24 : max(60, library.index.fps)
@@ -429,10 +451,11 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     private func adjustClock() {
         let t = CACurrentMediaTime()
-        if hidden || manualPause {
+        if concealed || manualPause {
             if pausedAt == nil { pausedAt = t }
         } else if let since = pausedAt {
             play.started += t - since
+            idle.resume(after: t - since)
             pausedAt = nil
             delayAmbient()
         }
@@ -440,32 +463,77 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     private func show(_ value: Bool) {
         hidden = !value
-        if value { panel.orderFrontRegardless();paintLights(currentCell) }
-        else { clearLights();panel.orderOut(nil) }
+        syncVisibility()
+    }
+    private func syncVisibility() {
+        if concealed { clearLights(); panel.orderOut(nil) }
+        else { panel.orderFrontRegardless(); paintLights(currentCell) }
         adjustClock()
+        updateControls()
+    }
+    private func monitorFullscreen() {
+        fullscreenTimer?.invalidate()
+        fullscreenTimer = nil
+        guard !testing else { return }
+        if options.hideFullscreen {
+            let timer = Timer(timeInterval: 0.8, target: self, selector: #selector(checkFullscreen),
+                              userInfo: nil, repeats: true)
+            timer.tolerance = 0.15
+            RunLoop.main.add(timer, forMode: .common)
+            fullscreenTimer = timer
+        }
+        checkFullscreen()
+    }
+    @objc private func checkFullscreen() {
+        guard !testing, !options.hideFullscreen || (pointer == nil && !hidden) else { return }
+        // Match the foreground app's window geometry on the pet's display.
+        // Window titles and screen pixels are not needed.
+        var covered = false
+        if options.hideFullscreen, let main = homeScreen, let screen = closestScreen(to: panel.frame.center),
+           let front = NSWorkspace.shared.frontmostApplication, front.processIdentifier != getpid(),
+           let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
+                                                 kCGNullWindowID) as? [[String:Any]] {
+            covered = rows.contains { row in
+                guard row[kCGWindowOwnerPID as String] as? Int32 == front.processIdentifier,
+                      let win = WindowEdge.decode(row, primaryTop: main.frame.maxY),
+                      win.layer == 0 else { return false }
+                return win.frame.contains(screen.frame.insetBy(dx: 1, dy: 1))
+            }
+        }
+        if fullscreen != covered { fullscreen = covered; syncVisibility() }
     }
     private func recover() {
-        passThrough = false
+        options.passThrough = false
+        fullscreen = false
         show(true)
         resetPosition()
         refresh()
+        saveOptions()
     }
-    private func delayAmbient() {
-        nextAmbient = now + Double.random(in: 12...24)
-    }
+    private func delayAmbient() { idle.delayAction(now, options.pace) }
+
     private func stopAmbient() {
         guard play.playingAmbient else { return }
         let t = now
+        if flying { panel.setFrameOrigin(walkAnchor) }
         play.interruptAmbient(at: t)
-        delayAmbient()
+        idle.reschedule(t, options.pace)
         beginStep(at: t)
     }
     private func ambient(at t: TimeInterval) {
-        guard automatic, !manualPause, !hidden, !menuVisible, pointer == nil, clickTimer == nil,
-              t >= nextAmbient, play.clip.kind == .pose else { return }
-        delayAmbient()
-        guard let story = reactions.interlude(skin: play.skin, pose: play.rest, perched: perch != nil) else { return }
-        play.startAmbient(story, at: t)
+        guard options.automatic, !manualPause, !concealed, !menuVisible, pointer == nil, clickTimer == nil,
+              t >= idle.actionAt || (options.autoPose && t >= idle.poseAt), play.clip.kind == .pose else { return }
+        let others = controls == nil && options.autoLook ? library.index.looks.filter { $0 != name } : []
+        let pinned = perch != nil && perch?.edge != .shelf
+        guard let cue = idle.next(at: t, skin: play.skin, pose: play.rest, options: options,
+                                  onWindow: pinned, attached: perch != nil, otherLooks: others) else { return }
+        switch cue {
+        case .look(let target): switchSkin(target); return
+        case .pose(let target):
+            clearPerch()
+            play.startAmbient(target, at: t)
+        case .action(let id): play.startAmbient(id, at: t)
+        }
         if play.playingAmbient { beginStep(at: t) }
     }
 
@@ -480,13 +548,14 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         currentCell = -1
         flying = play.clip.air != nil
-        updateShelf()
+        sprite.look = name
         lights.palette = (play.clip.colors ?? []).map { rgb in
             CGColor(red:CGFloat(rgb >> 16)/255,green:CGFloat((rgb >> 8)&255)/255,blue:CGFloat(rgb&255)/255,alpha:1)
         }
         resetWalk(at: play.started)
         library.prepare(play)
         render(at: t)
+        updateControls()
     }
     private func perform(_ id: String, returningTo pose: String? = nil) {
         guard !play.changing, let clip = play.skin.clips[id] else { return }
@@ -498,11 +567,16 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if endPose != "ledge" || clip.travel(id) != .zero { clearPerch() }
         let t = now
         delayAmbient()
+        idle.poseAt = 0
         if play.skin.clips[id]?.kind == .action { reactions.last = id }
         let immediate = play.clip.kind == .pose
         play.request(id, at: t, returnTo: destination)
         if immediate { beginStep(at: t) } else { library.prepare(play) }
-        if clip.kind == .pose { savePosition() }
+        if clip.kind == .pose {
+            if play.clip.kind == .pose { idle.arrive(play.rest, at: t, pace: options.pace) }
+            savePosition()
+        }
+        updateControls()
     }
     private func quick(_ kind: Choice, pose: String) {
         guard !play.changing else { return }
@@ -523,6 +597,7 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let t = now
         let immediate = play.clip.kind == .pose
         play.change(effect, to: target, at: t)
+        updateControls()
         delayAmbient()
         if immediate { beginStep(at: t) } else { library.prepare(play) }
     }
@@ -533,6 +608,7 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         name = key
         reactions = Reactions()
         play = Playback(skin, fps: library.index.fps, at: now, pose: testing ? nil : play.rest)
+        idle.arrive(play.rest, at: now, pace: options.pace, changedLook: true)
         beginStep(at: now)
         delayAmbient()
         if hidden { show(true) }
@@ -555,13 +631,19 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // Leave room for the light plate even when the user has placed the
     // character right on a screen edge. The seat always keeps its anchor.
     private func showPoint(_ i:Int) -> CGPoint {
-        if perch != nil && play.clip.from == "ledge" { return walkAnchor }
         let isLeft=play.step.key=="fire-left"
         let space=min(size*0.5,max(0,walkLimits.width-size))
-        let targetX=isLeft ? max(walkAnchor.x,walkLimits.minX+space)
+        var targetX=isLeft ? max(walkAnchor.x,walkLimits.minX+space)
                            : min(walkAnchor.x,walkLimits.maxX-size-space)
         let margin=max(0,min(size*0.15,(walkLimits.height-size)*0.5))
-        let targetY=min(max(walkAnchor.y,walkLimits.minY+margin),walkLimits.maxY-size-margin)
+        var targetY=min(max(walkAnchor.y,walkLimits.minY+margin),walkLimits.maxY-size-margin)
+        if let perch, play.clip.from == "ledge" {
+            targetY = walkAnchor.y
+            if case let .window(frame, _) = perch.edge {
+                let support = size * 0.21 + 7
+                targetX = min(max(targetX, frame.minX + support - size/2), frame.maxX - support - size/2)
+            }
+        }
         let edge=max(0,min(26,min(i,play.clip.frames-1-i)))
         let v=0.5-0.5*cos(.pi*Double(edge)/26)
         return CGPoint(x:round(walkAnchor.x+(targetX-walkAnchor.x)*v),
@@ -599,7 +681,7 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         lights.lines=[]
     }
     private func paintLights(_ i:Int) {
-        guard !hidden, i>=0, let fx=play.clip.light, fx.indices.contains(i), !fx[i].isEmpty else {clearLights();return}
+        guard !concealed, i>=0, let fx=play.clip.light, fx.indices.contains(i), !fx[i].isEmpty else {clearLights();return}
         let r=showPoint(min(i,play.clip.frames-27))
         let bounds=CGRect(x:r.x-size/2,y:r.y-size*24/160,width:size*2,height:size*208/160)
         if trail.frame != bounds {trail.setFrame(bounds,display:false)}
@@ -611,9 +693,10 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let idx = play.frame(at: t)
         if idx != currentCell {
             sprite.mirroredCel = flying && idx>=17 && idx<play.clip.frames-17 && walkAnchor.x+size*0.5>walkLimits.midX
+            updateShelf(idx)
             paintLights(idx)
             if !sheet.sameCel(idx, as: currentCell) { sprite.cel = sheet.frame(idx) }
-            if play.spinning && chimesOn && !testing && !hidden && chimes.count == 3 {
+            if play.spinning && options.chimesOn && !testing && !concealed && chimes.count == 3 {
                 for (i, mark) in [7, 19, 29].enumerated() where currentCell < mark && idx >= mark && idx - mark < 6 {
                     chimes[i].play()
                 }
@@ -629,12 +712,13 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 moveAlongPath(t)
                 if play.travel != .zero { moveWalk(to: play.walkProgress(at: t)) }
                 let rotating = play.changing
-                let wasAmbient = play.playingAmbient
                 let target = play.spinning ? play.costume?.target : nil
                 guard play.advance(at: t) else { break }
                 if let target = target { name = target; reactions = Reactions() }
-                if rotating && !play.changing { delayAmbient(); savePosition() }
-                if wasAmbient && !play.playingAmbient { delayAmbient() }
+                if play.clip.kind == .pose {
+                    idle.arrive(play.rest, at: t, pace: options.pace, changedLook: rotating)
+                    savePosition()
+                }
                 beginStep(at: t)
             }
             render(at: t)
@@ -643,7 +727,7 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if pointer == nil {
             let p = localPoint(NSEvent.mouseLocation)
             let tx=Int(floor(p.x))
-            let through = testing || passThrough || currentCell < 0 || !sheet.hits(currentCell, x: sprite.mirroredCel ? library.index.size-1-tx : tx, y: Int(floor(p.y)))
+            let through = testing || options.passThrough || currentCell < 0 || !sheet.hits(currentCell, x: sprite.mirroredCel ? library.index.size-1-tx : tx, y: Int(floor(p.y)))
             if panel.ignoresMouseEvents != through { panel.ignoresMouseEvents = through }
         }
     }
@@ -678,7 +762,7 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard hypot(dx, dy) > 3 else { return }
             stopAmbient()
             endFlight()
-            track.restore = perch.map { play.skin.freePose($0.restore) }
+            track.restore = perch.map { play.skin.freePose($0.restore) } ?? (play.rest == "ledge" ? play.skin.home : nil)
             clearPerch()
             track.moved = true
             pointer = track
@@ -715,21 +799,29 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         taps = 0
     }
 
-    private func updateShelf() {
-        sprite.look = name
-        sprite.shelf = perch?.edge == .shelf && !flying &&
-            (play.clip.from == "ledge" || play.clip.to == "ledge") && play.clip.path == nil
+    private func updateShelf(_ frame: Int) {
+        let c = play.clip
+        var width = 0
+        if (perch == nil || perch?.edge == .shelf) && pointer?.moved != true {
+            if play.step.key == "on-edge" {
+                // Playback.frame already maps the reverse transition.
+                width = min(53, max(0, (frame-15)*3))
+            } else if c.from == "ledge" && c.to == "ledge" {
+                width = flying || c.path != nil ? max(0, 53-5*min(frame,c.frames-1-frame)) : 53
+            }
+        }
+        sprite.shelfWidth = width
     }
     private func clearPerch() {
         perch = nil
-        sprite.shelf = false
+        sprite.shelfWidth = 0
     }
     private func settle(_ pose: String) {
         let t = now
         let immediate = play.clip.kind == .pose
         play.request(pose, at: t)
         if immediate { beginStep(at: t) }
-        else { library.prepare(play); updateShelf() }
+        else { library.prepare(play); updateShelf(currentCell) }
     }
     private func unseat() {
         guard let current = perch else { return }
@@ -769,7 +861,8 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func finishDrag(at point: CGPoint, restore: String?, simulated: [WindowEdge]? = nil) {
         delayAmbient()
         if play.dragging { play.release(at: now) }
-        if perchEnabled, play.skin.canPerch, !play.changing,
+        idle.reschedule(now, options.pace)
+        if options.perchEnabled, play.skin.canPerch, !play.changing,
            let area = closestScreen(to: point)?.visibleFrame,
            let edge = SeatEdge.pick(pet: panel.frame, at: point, in: area, windows: {
                if let simulated = simulated { return simulated }
@@ -814,6 +907,80 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let id = response(taps, at: touch)
         cancelClicks()
         perform(id, returningTo: play.rest)
+    }
+
+    @objc private func statusPressed() {
+        if let event = NSApp.currentEvent,
+           event.type == .rightMouseUp || event.modifierFlags.contains(.control) {
+            toggleControls()
+        } else { recover() }
+    }
+    private var panelState: PanelSnapshot {
+        PanelSnapshot(look: name, pose: play.rest, changingTo: play.costume?.target,
+                      paused: manualPause, hidden: hidden, flying: flying, size: Int(size.rounded()), options: options)
+    }
+    fileprivate func toggleControls() {
+        cancelClicks()
+        if let controls { controls.close(); return }
+        guard let screen = closestScreen(to: panel.frame.center) else { return }
+        let window = ActionPanel(library: library, state: panelState, near: panel.frame,
+                                 area: screen.visibleFrame) { [weak self] in self?.handle($0) }
+        controls = window
+        window.onClose = { [weak self] in self?.controls = nil }
+        window.present(testing: testing)
+    }
+    private func updateControls() {
+        controls?.model.update(panelState)
+    }
+    private func saveOptions() {
+        if !testing { options.save(.standard) }
+        savePosition()
+        updateControls()
+    }
+    private func changeOption(_ key: WritableKeyPath<PetOptions,Bool>) {
+        var settings = options
+        settings[keyPath: key].toggle()
+        apply(settings)
+    }
+    private func apply(_ next: PetOptions) {
+        let old = options
+        options = next
+        if old.automatic != next.automatic || old.autoPose != next.autoPose || old.pace != next.pace {
+            if !next.automatic { stopAmbient() }
+            idle.reschedule(now, next.pace)
+        }
+        if !next.perchEnabled && old.perchEnabled { unseat() }
+        if old.chimesOn != next.chimesOn && !testing {
+            if next.chimesOn { chimes.last?.play() }
+            else { chimes.forEach { $0.stop() } }
+        }
+        if old.alwaysOnTop != next.alwaysOnTop {
+            panel.level = next.alwaysOnTop ? .floating : .normal
+            trail.level = panel.level
+            controls?.level = panel.level
+        }
+        if old.hideFullscreen != next.hideFullscreen { monitorFullscreen() }
+        if old.passThrough != next.passThrough { refresh() }
+        saveOptions()
+    }
+    private func handle(_ command: PanelCommand) {
+        cancelClicks()
+        switch command {
+        case .options(let prefs): apply(prefs)
+        case .play(let id): perform(id)
+        case .look(let id): switchSkin(id)
+        case .size(let side):
+            guard Self.sizes.contains(side) else { return }
+            resize(CGFloat(side))
+            savePosition()
+        case .pause: manualPause.toggle(); adjustClock()
+        case .hide: show(hidden)
+        case .recover: recover()
+        case .land:
+            if flying && !play.changing { panel.setFrameOrigin(walkAnchor); endFlight(); bringOnscreen() }
+        case .quit: if !testing { NSApp.terminate(nil) }
+        }
+        updateControls()
     }
 
     private func heartIcon() -> NSImage {
@@ -983,10 +1150,10 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
             add(skins, library.index.skins[key]!.label, "skin/" + key, checked: key == name)
         }
         let settings = submenu(menu, "桌宠设置")
-        add(settings, "换装音效", "chimes", checked: chimesOn)
-        add(settings, "空闲时做小动作", "auto", checked: automatic)
-        add(settings, "靠边松手坐下", "perch", checked: perchEnabled)
-        add(settings, "鼠标穿透", "pass", checked: passThrough)
+        add(settings, "换装音效", "chimes", checked: options.chimesOn)
+        add(settings, "空闲时做小动作", "auto", checked: options.automatic)
+        add(settings, "靠边松手坐下", "perch", checked: options.perchEnabled)
+        add(settings, "鼠标穿透", "pass", checked: options.passThrough)
         settings.addItem(.separator())
         add(settings, "桌宠大小")
         for s in Self.sizes {
@@ -1028,27 +1195,18 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case "food": quick(.food, pose: command[1])
         case "playtime": quick(.play, pose: command[1])
         case "size": resize(CGFloat(Int(command[1]) ?? 160)); savePosition()
-        case "pause": manualPause.toggle(); adjustClock()
-        case "chimes":
-            chimesOn.toggle()
-            if !testing {
-                UserDefaults.standard.set(chimesOn, forKey: "wardrobeSounds")
-                if chimesOn { chimes.last?.play() }
-                else { chimes.forEach { $0.stop() } }
-            }
-        case "auto": automatic.toggle(); if !automatic { stopAmbient() }; delayAmbient(); savePosition()
-        case "perch":
-            perchEnabled.toggle()
-            if !testing { UserDefaults.standard.set(perchEnabled, forKey: "sitOnDrop") }
-            if !perchEnabled { unseat() }
-        case "pass": passThrough.toggle(); refresh()
-        case "hide": show(hidden)
-        case "home": recover(); savePosition()
-        case "land":
-            if flying {panel.setFrameOrigin(walkAnchor);endFlight();bringOnscreen()}
-        case "quit": NSApp.terminate(nil)
+        case "pause": handle(.pause)
+        case "chimes": changeOption(\.chimesOn)
+        case "auto": changeOption(\.automatic)
+        case "perch": changeOption(\.perchEnabled)
+        case "pass": changeOption(\.passThrough)
+        case "hide": handle(.hide)
+        case "home": handle(.recover)
+        case "land": handle(.land)
+        case "quit": handle(.quit)
         default: break
         }
+        updateControls()
     }
 
     private func compareDisplayedAlpha(mosaic: CGContext? = nil, tile: Int = 0) -> Bool {
@@ -1069,7 +1227,10 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let px = data.assumingMemoryBound(to: UInt8.self)
         for y in 0..<n {
             for x in 0..<n {
-                if sheet.hits(currentCell, x: sprite.mirroredCel ? n-1-x : x, y: y) != (px[(y * n + x) * 4 + 3] >= 128) { return false }
+                let hit = sheet.hits(currentCell, x: sprite.mirroredCel ? n-1-x : x, y: y)
+                // The cosmetic shelf is deliberately transparent to mouse events.
+                if sprite.shelf && !hit && (117...130).contains(y) && abs(x-80) <= sprite.shelfWidth { continue }
+                if hit != (px[(y * n + x) * 4 + 3] >= 128) { return false }
             }
         }
         return true
@@ -1103,10 +1264,10 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let bottom = CGRect(x:r.minX,y:display.minY-12,width:side,height:side)
             verify(find(bottom,[]) == .shelf && SeatEdge.shelf.position(bottom,in:display)?.y == display.minY, "safe boot room")
         }
-        let previous = perchEnabled
-        perchEnabled = true
+        let previous = options.perchEnabled
+        options.perchEnabled = true
         guard let area=homeScreen?.visibleFrame, min(area.width,area.height) >= 450 else {
-            perchEnabled=previous; return
+            options.perchEnabled=previous; return
         }
         func finish() {
             for _ in 0..<12 where play.clip.kind != .pose {
@@ -1122,7 +1283,7 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let mark = WindowEdge(frame:win,layer:0,number:42)
             panel.setFrameOrigin(CGPoint(x:x,y:top-34))
             let hasSeat = play.skin.canPerch
-            if hasSeat {
+            if hasSeat && play.skin.clips["lift"] != nil {
                 perform("lift"); play.dragging = true
                 play.started = now - play.duration * 0.52
             }
@@ -1132,7 +1293,7 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 verify(play.step.key == "on-edge" || play.next.contains(Step(key:"on-edge")), "use sitting transition")
                 finish()
                 verify(play.step.key=="ledge" && !sprite.shelf && panel.frame.maxY - size*0.75 == top,"seat alignment")
-                nextAmbient=0; ambient(at:now)
+                idle.actionAt=0; ambient(at:now)
                 verify(play.playingAmbient && play.clip.from=="ledge" && play.clip.to=="ledge" && play.rest=="ledge", "only card stories when perched")
                 let check = nextWindowCheck
                 let moved = WindowEdge(frame: win.offsetBy(dx: 31,dy: 26),layer:0,number:42)
@@ -1154,7 +1315,7 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 panel.setFrameOrigin(CGPoint(x:x,y:top-40))
                 finishDrag(at:panel.frame.center,restore:nil,simulated:[mark])
                 finish()
-                nextAmbient=0; ambient(at:now)
+                idle.actionAt=0; ambient(at:now)
                 followWindow(at:nextWindowCheck) { _ in
                     if id == "classic" { return nil }
                     return WindowEdge(frame:win.offsetBy(dx:0,dy:area.maxY-top-20),layer:0,number:42)
@@ -1173,13 +1334,13 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 resize(160)
                 unseat(); finish()
             }
-            perchEnabled=false
+            options.perchEnabled=false
             panel.setFrameOrigin(CGPoint(x:x,y:top-40))
             finishDrag(at:panel.frame.center,restore:nil,simulated:[mark])
             verify(perch==nil && play.rest==home, "edge opt out")
-            perchEnabled=true
+            options.perchEnabled=true
         }
-        perchEnabled = previous
+        options.perchEnabled = previous
         resetSkin(library.index.looks[0])
         resetPosition()
         print("UI OK  ledge, shelf, occlusion, follow, detach, host close, interruption and opt out")
@@ -1190,9 +1351,9 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         func verify(_ ok: Bool, _ label: String) {
             if !ok { fputs("UI check failed: \(label)\n",stderr); exit(1) }
         }
-        let previous = perchEnabled
-        perchEnabled = true
-        defer { perchEnabled = previous; resetSkin(ids[0]); resetPosition() }
+        let previous = options.perchEnabled
+        options.perchEnabled = true
+        defer { options.perchEnabled = previous; resetSkin(ids[0]); resetPosition() }
         resetSkin(ids[0])
         for next in Array(ids.dropFirst()) + [ids[0]] {
             let shouldAttach = play.skin.canPerch && library.index.skins[next]!.canPerch
@@ -1218,7 +1379,7 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
             else { verify(perch == nil, "free after " + next) }
             let saved = positionData().flatMap(Self.decodePosition)
             verify(saved?.look == next && saved?.pose == play.skin.home && saved?.x == base.x && saved?.y == base.y &&
-                   saved?.side == 160 && saved?.automatic == automatic,"safe position after " + next)
+                   saved?.side == 160 && saved?.automatic == options.automatic,"safe position after " + next)
         }
         print("UI OK  Shift cycle and position recovery through \(ids.count) appearances")
     }
@@ -1229,6 +1390,7 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let length = library.index.size
         checkPerches()
         checkCycle()
+        checkActivityAndPanel()
         require(chimes.count == 3 && chimes.allSatisfy { $0.duration > 0.29 && $0.duration < 0.55 }, "costume chimes")
         let rows = library.index.skins.values.reduce(0) { $0 + ($1.clips.count + 5) / 6 } + ((library.index.swaps?.count ?? 0) + 5) / 6
         var gallery: CGContext?
@@ -1292,11 +1454,11 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 }
                 let reply = response(1, at: CGPoint(x: 80, y: 125))
                 require(play.skin.clips[reply]?.from == key, "seated reaction")
-                automatic = false
-                nextAmbient = 0
+                options.automatic = false
+                idle.actionAt = 0
                 ambient(at: now)
                 require(play.step.key == key, "ambient opt out")
-                automatic = true
+                options.automatic = true
             }
             resetSkin(skin)
             require(compareDisplayedAlpha(), "transparent hit map orientation")
@@ -1466,5 +1628,105 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
         NSApp.terminate(nil)
+    }
+}
+
+// Exercise the real AppKit clock, panel model and playback queue without
+// touching the user's defaults or posting system-wide input events.
+private extension Pet {
+    func checkActivityAndPanel() {
+        func verify(_ result: Bool, _ message: String) {
+            if !result { fputs("UI check failed: " + message + "\n", stderr); exit(1) }
+        }
+        func finish() {
+            for _ in 0..<12 where play.clip.kind != .pose {
+                play.started = now - play.duration - 0.001
+                refresh()
+            }
+            verify(play.clip.kind == .pose && play.next.isEmpty && !play.playingAmbient, "unfinished sequence")
+        }
+        for look in library.index.looks {
+            options = PetOptions()
+            resetSkin(look)
+            idle.poseAt = 0
+            refresh()
+            finish()
+            let seat = play.step.key
+            verify(seat != play.skin.home && seat != "stand", "automatic seat " + look)
+            if seat == "ledge" { verify(sprite.shelf, "free ledge platform " + look) }
+            let deadline = idle.poseAt
+            idle.actionAt = 0
+            refresh()
+            verify(play.playingAmbient && play.clip.from == seat && play.clip.kind == .action, "seated idle " + look)
+            idle.poseAt = 0
+            refresh()
+            verify(play.clip.kind == .action && play.playingAmbient, "posture interrupted gesture")
+            idle.poseAt = deadline
+            finish()
+            verify(play.step.key == seat && idle.poseAt == deadline, "activity reset posture clock")
+            idle.poseAt = 0
+            refresh()
+            finish()
+            verify(play.skin.seated ? play.step.key != seat : play.step.key == "stand", "posture cycle " + look)
+            let held = play.step.key
+            options.autoPose = false
+            options.muted = Set(Category.allCases)
+            idle.poseAt = 0
+            idle.actionAt = 0
+            refresh()
+            verify(play.step.key == held && !play.playingAmbient, "disabled category or locked pose")
+        }
+        options = PetOptions()
+        resetSkin("elf")
+        guard let rightClick = NSEvent.mouseEvent(with: .rightMouseDown, location: panel.frame.center,
+                    modifierFlags: [], timestamp: now, windowNumber: panel.windowNumber,
+                    context: nil, eventNumber: 1, clickCount: 1, pressure: 1) else {
+            verify(false, "right click event"); return
+        }
+        sprite.rightMouseDown(with: rightClick)
+        guard let window = controls, window.isVisible else { verify(false, "open controls"); return }
+        let model = window.model
+        verify(!ActionPanel.shouldClose(pinned: false, lostFocus: false, choosing: false, elapsed: 11.999)
+               && ActionPanel.shouldClose(pinned: false, lostFocus: false, choosing: false, elapsed: 12)
+               && ActionPanel.shouldClose(pinned: false, lostFocus: true, choosing: false, elapsed: 0)
+               && !ActionPanel.shouldClose(pinned: true, lostFocus: true, choosing: false, elapsed: 20)
+               && !ActionPanel.shouldClose(pinned: false, lostFocus: true, choosing: true, elapsed: 20), "panel dismissal")
+        model.select(.wardrobe)
+        verify(model.library.index.looks.count == 8 && model.skin.poses.count == 5, "wardrobe")
+        model.select(.gallery)
+        model.filter.query = "晃脚丫"
+        verify(model.visible.map(\.id) == ["card-kick"], "search")
+        model.star("elf/card-kick")
+        model.select(.favorites)
+        verify(model.visible.map(\.id) == ["card-kick"], "favorites")
+        model.playRandom()
+        verify(play.step.key == "on-edge" && play.next.first?.key == "card-kick", "play from filtered cards")
+        finish()
+        verify(sprite.shelf && play.step.key == "ledge", "card did not stay seated")
+        model.choose(.look("clove"))
+        finish()
+        verify(model.state.look == "clove" && model.visible.isEmpty, "cross-look favorite")
+        model.select(.gallery)
+        verify(model.visible.count == play.skin.clips.values.filter { $0.kind == .action }.count, "stale cards")
+        model.filter.pose = "knees"
+        model.setPose()
+        finish()
+        verify(play.step.key == "knees", "posture filter")
+        model.select(.life)
+        model.change { $0.pace = .lively; $0.autoPose = false; $0.autoLook = true }
+        verify(options.pace == .lively && !options.autoPose && options.autoLook, "life settings")
+        model.select(.settings)
+        model.choose(.pause)
+        verify(manualPause && model.state.paused, "panel pause")
+        model.choose(.pause)
+        model.choose(.hide)
+        verify(!panel.isVisible && model.state.hidden, "panel hide")
+        model.choose(.recover)
+        verify(panel.isVisible && !model.state.hidden && !options.passThrough, "panel recovery")
+        sprite.rightMouseDown(with: rightClick)
+        verify(controls == nil && !window.isVisible, "second right click")
+        options = PetOptions()
+        resetSkin(library.index.looks[0])
+        print("UI OK  independent deadlines, seated activity, action panel, search, favorites, settings and playback")
     }
 }
