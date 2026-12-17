@@ -1,5 +1,5 @@
 """Pixel walk cycles with body-space depth, planted soles and independent secondary motion."""
-from math import pi, sin, cos, tau, radians, atan2, hypot
+from math import pi, sin, cos, tau
 from functools import lru_cache
 from PIL import Image,ImageDraw
 import yaw,standing,chunky,body
@@ -29,87 +29,45 @@ def listings(home):
 PICK={k:v[-1] for k,v in ACTIONS.items()}
 TRAVEL={k:dict(zip(('travelX','travelY','moveStart','moveEnd'),v[2:6])) for k,v in ACTIONS.items()}
 
-# Entry/exit inks belong to the profile cycle. Do not change the standing rig's
-# drawing or angle threshold for other poses.
-def _entry_sleeve(im,j,shoulder,elbow,hand):
-    from arms import mix, shift, disk, stroke, K, SKIN, TAT, ROSE, PINK
-    d=ImageDraw.Draw(im)
-    s=2*j-1
-    def bone(f):
-        return mix(shoulder,elbow,f/.415) if f<.415 else mix(elbow,hand,(f-.415)/.585)
-    def across(f,y):
-        a,b=(shoulder,elbow) if f<.415 else (elbow,hand)
-        x,z=b[0]-a[0],b[1]-a[1]
-        l=max(hypot(x,z),1)
-        return shift(bone(f),-z*y/l,x*y/l)
-    # A single contour around the three connected volumes, then the fabrics.
-    stroke(d,shoulder,elbow,5,K);stroke(d,elbow,bone(.84),4,K)
-    stroke(d,shoulder,elbow,3,SKIN)
-    stroke(d,elbow,bone(.85),2,SKIN if not j else ROSE)
-    if j:
-        stroke(d,bone(.315),elbow,3,ROSE)
-        for f in (.41,.61,.78):
-            stroke(d,across(f,-2),across(f,2),1,PINK)
-    else:
-        # The two little blue curls wrap around the *upper* arm only.
-        for f in (.171,.375):
-            stroke(d,across(f,-1.8),across(f+.023,1.1),1,TAT)
-            stroke(d,across(f+.023,1.1),across(f+.105,1.4),1,TAT)
-        stroke(d,across(.31,2),across(.33,-.3),1,TAT)
-    # Glove cuff and warm, rounded fingertips. Keep the hand in front of the cuff.
-    for f,c,r in [(.815,K,2),(.8,'#3a2c46' if j else '#645478',1)]:
-        stroke(d,across(f,-2.6),across(f,2.6),r,c)
-    disk(d,hand,4,K);disk(d,hand,2,SKIN)
-    stroke(d,across(.93,-1.6*s),across(.97,-1.6*s),1,SKIN)
-    disk(d,across(.95,-1*s),0,'#fff0da')
-
-
-class _ProfileEntry(standing.Rig):
-    def arm(self,im,j,angle,bend,ox,oy):
-        if not angle and not bend:return super().arm(im,j,0,0,ox,oy)
-        sh,el=self.shoulders[j],self.elbows[j]
-        pt=standing.rot(standing.rot(self.palms[j],el,radians(bend)),sh,radians(angle))
-        joint=standing.rot(el,sh,radians(angle))
-        _entry_sleeve(im,j,*[(x+ox,y+oy) for x,y in (sh,joint,pt)])
-        return round(pt[0])+ox,round(pt[1])+oy
-
-
-@lru_cache(1)
-def _profile_entry():return _ProfileEntry()
-
-
-def _profile_front(z):
-    arms=[(-z*11,-z*3),(z*11,z*3)] if z*11>=4.1 else [(0,0)]*2
-    return _profile_entry().assemble(0,2*z,0,z,z,[(0,0)]*2,arms,'open',z,0,z,[0,0])[0]
-
-
 def front(z,f='open'):
     if z<.001 and f=='open':return rest('classic').copy()
     return standing.rig().assemble(0,2*z,0,z,z,[(0,0)]*2,[(-z*11,-z*3),(z*11,z*3)],f,z,0,z,[0,0])[0]
+
+def pivot(degrees,phase=0,walk=0,spin=0,lift=0,mood='open'):
+    # Turn the shoulders and plant the feet under the existing directional
+    # portraits. Let the eyes lead, then the plaits swing past the collar.
+    sign = 1 if degrees>0 else -1
+    face = sign*(0 if abs(degrees)<43 else 90 if abs(degrees)<132 else 180)
+    if not face and mood=='open':
+        mood = 'look' if sign>0 else 'left'
+    return body.profile(degrees,0,phase=phase,walk=walk,spin=spin,lift=lift,
+                        mood=mood,headLead=face-degrees)
 
 def timing(skin,k,i):
     assert skin=='classic'
     _,n,tx,ty,start,end,_=ACTIONS[k]
     if i==0 or i==n-1:return rest(skin).copy()
     if k=='turn':
-        # Eleven exposure frames cover the entire rotation. Only one is rear.
-        if i<4:return front(i*.4)
-        if i>=15:return front(1.25*(1-E(i,15,23)), 'glee' if i<20 else 'open')
-        direction=90 if i<9 else 180 if i==9 else -90
-        w=sin(pi*(i-3)/12)
-        return actor(direction,0,spin=.18+.24*w,lift=3*w,mood='glad' if i>9 else 'open')
+        if i<3:return front(.17*i)
+        if i>=18:return front(.56*(1-E(i,18,23)), 'glee' if i<20 else 'open')
+        w=sin(pi*(i-2)/16)
+        direction=(i-2)*22.5
+        if direction==180:return actor(180,0,spin=.42,lift=3)
+        return pivot(body.angle(direction),spin=.18+.24*w,lift=3*w,mood='glad' if i>10 else 'open')
     phase=pi*min(1,max(0,(i-start)/(end-start)))*6
     active=E(i,start-1,start+4)*(1-E(i,end-4,end+1))
     if tx:
-        if i<start:return _profile_front(.74*E(i,0,start))
-        if i>end+2:return _profile_front(.76*(1-E(i,end+3,n-1)))
+        t=min(i,n-1-i)
+        if t<2:return front(.17*t)
+        if t<8:return pivot((1 if tx>0 else -1)*90*E(t,1,8),phase,active)
         return actor(90 if tx>0 else -90,0,phase=phase,walk=active,
                      nod=-.58*sin(phase),mood='blink' if 60<=i<65 else 'open')
     if k=='depart':
-        if i<2:return front(.4)
-        if i<start:return actor(90,0,spin=.11*(i-1))
-        if i>end+3:return front(.85*(1-E(i,end+4,n-1)))
-        if i>end:return actor(-90,0,spin=.1*(end+4-i))
+        t=min(i,n-1-i)
+        if t<2:return front(.19)
+        if t<11:
+            sign=1 if i==t else -1
+            return pivot(sign*180*E(t,1,11),phase,active,spin=.28*sin(pi*(t-1)/10))
         return actor(180,0,phase=phase,walk=active)
     # Prepare the front heel over four frames before the window moves, and
     # draw both heels level again after the final planted frame. No extra
@@ -176,7 +134,8 @@ def seated(t):
     o=blank()
     chunky.pose(o,face,hy=-.95*k+.63*sin(pi*k*2),t=.16*t,energy=k*.63,spread=.48*k,arms=arms)
     chunky.close_seams(o)
-    out=blank();put(out,o,0,1)
+    # This rig uses half resolution coordinates, including the floor offset.
+    out=blank();chunky.stamp(out,o,0,1)
     return out
 def costume_pose(skin,t,sign):
     if skin=='chunky':return seated(t*23/31)

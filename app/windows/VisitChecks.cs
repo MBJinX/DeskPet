@@ -54,9 +54,91 @@ namespace PixelJinx {
             var seat=new Perch{MinLeft=-540,MaxLeft=0};
             Expect(seat.Space(-132,-1)==408&&seat.Space(-132,1)==132,"Window side room");
         }
+        static void CheckRoutes(Book book){
+            int directions=0,pairs=0,interruptions=0,swaps=0,tables=0;
+            foreach(string look in book.Looks()){
+                Skin skin=book.skins[look];
+                var poses=skin.Poses().ToArray();
+                var actions=skin.clips.Where(k=>k.Value.kind=="action").ToArray();
+                Expect(skin.CanPerch&&skin.clips.Values.Count(c=>c.kind=="transition")==10,"Incomplete pose graph "+look);
+                foreach(string a in poses)foreach(string b in poses.Where(p=>p!=a)){
+                    var route=skin.Path(a,b);
+                    Expect(route.Count==1&&skin.End(route[0])==b,"Indirect pose change "+look+" "+a+"/"+b);
+                    var step=route[0];var clip=skin.clips[step.Id];
+                    string other=poses.First(k=>k!=a&&k!=b);
+                    directions++;
+                    for(int frame=0;frame<clip.frames;frame++){
+                        int reverse=clip.frames-1-frame;
+                        Expect(ReleasePath.Turn(clip,step.Back,frame,a)&&!ReleasePath.Turn(clip,step.Back,frame,b)&&
+                            ReleasePath.Turn(clip,step.Back,frame,other)==(frame<reverse),"Wrong turnaround");
+                        int ledge=ReleasePath.Shelf(clip,step.Back,frame);
+                        Expect(ledge==ReleasePath.Shelf(clip,!step.Back,reverse),"Shelf jumped on reversal");
+                        if(frame==0||reverse==0)
+                            Expect(ledge==((frame==0?a:b)=="ledge"?53:0),"Wrong shelf endpoint");
+                    }
+                }
+                foreach(var a in actions){
+                    var source=a.Value;
+                    foreach(var b in actions){
+                        var chain=skin.Route(source.to,b.Key);
+                        bool change=source.to!=b.Value.from;
+                        Expect(chain.Count==(change?3:2)&&chain[change?1:0].Id==b.Key&&
+                            chain.Last().Id==b.Value.to&&(!change||skin.End(chain[0])==b.Value.from),"Extra posture in action pair");
+                        pairs++;
+                    }
+                }
+                foreach(var item in skin.clips.Where(k=>k.Value.kind=="pose"||k.Value.kind=="action")){
+                    var source=item.Value;
+                    var next=source.releaseNext;
+                    if(next!=null)tables++;
+                    if(next!=null)Expect(next.Length==source.CellCount&&next[0]==0&&next[source.frames-1]==source.frames-1,
+                        "Broken release table "+source.file);
+                    for(int cell=0;cell<source.CellCount;cell++){
+                        var tail=new ReleasePath(source,item.Key,cell,book.fps,1024);
+                        Expect(tail.First==cell&&(tail.Last==0||tail.Last==source.frames-1)&&
+                            tail.Count<=source.CellCount,"Release bounds");
+                        Expect(tail.Count==1||tail.Duration*book.fps*3>=tail.Count*2000,"Fast release");
+                        int expected=cell;
+                        for(int i=0;i<tail.Count;i++){
+                            int t=(i*tail.Duration+tail.Count-1)/tail.Count;
+                            int frame=tail.Cell(t);
+                            Expect(frame>=0&&frame<source.CellCount&&(next==null||frame==expected),"Release skipped a cell");
+                            if(next!=null)expected=next[frame];
+                        }
+                        if(tail.Move)Expect(tail.Position(-1100,50,0)==-1100&&
+                            tail.Position(-1100,50,tail.Duration)==50,"Interrupted path drift");
+                        interruptions++;
+                    }
+                }
+                foreach(string target in book.Looks().Where(k=>k!=look))foreach(string pose in poses){
+                    var swap=book.Change(look,target,pose,pose);
+                    Skin destination=book.skins[target];
+                    string goal=destination.HasPose(pose)?pose:destination.home;
+                    Expect(swap!=null&&swap.Plan.Count(s=>s.Id==Step.Exchange)==1&&
+                        swap.Plan.Last().Id==goal&&swap.Plan.Count<=4,"Costume route");
+                    swaps++;
+                }
+            }
+            var extended=new Clip{frames=5,linger=new Hold{cells=7,cut=2,tracks=new[]{new[]{0,1,5,6,2,3,4}}},
+                releaseNext=new[]{0,0,4,4,4,6,2}};
+            var viaTable=new ReleasePath(extended,"test",5,48,0);
+            Expect(viaTable.Count==4&&viaTable.First==5&&viaTable.Cell(25)==6&&viaTable.Last==4,"Raw cell mapping");
+            extended.releaseNext=null;
+            var legacy=new ReleasePath(extended,"test",5,48,0);
+            Expect(legacy.First==5&&legacy.Cell(25)==6&&legacy.Last==0,"Legacy held expression");
+            extended.releaseNext=new[]{0,2,1,4,4,6,2};
+            Expect(new ReleasePath(extended,"test",1,48,0).Last==0,"Invalid route cycle");
+            for(int cell=0;cell<32;cell++){
+                var eyes=new ReleasePath(cell);
+                Expect(eyes.Glance&&eyes.First==cell&&eyes.Last/16==cell/16&&
+                    (eyes.Last%16==0||eyes.Last%16==15),"Glance direction changed");
+            }
+            Console.WriteLine("Transitions OK: "+directions+" directions, "+pairs+" action pairs, "+tables+" tables, "+interruptions+" releases, "+swaps+" exchanges");
+        }
         public static void Run(Book book,VisitBook data){
             var random=new Random(813);
             var looks=book.Looks();
+            CheckRoutes(book);
             CheckQuiet(book);
             Expect(data.scenes.Length==13&&data.scenes.Count(s=>s.visitor=="*"&&s.motion!="still")==4,"Incomplete scene catalog");
             Expect(data.scenes.All(s=>data.icons.Contains(s.icon)),"Missing prop");
@@ -100,6 +182,9 @@ namespace PixelJinx {
                             Expect(Sample(run.Host,skin,6200).Id=="ledge"&&Sample(run.Guest,guest,6200).Id=="ledge","Not seated");
                             Expect(run.Glance(5770,false)==(side>0?16:0)&&run.Glance(5770,true)==16&&
                                 run.Glance(7170,false)<0,"Mutual glance direction");
+                            int hostCell,guestCell;
+                            run.Host.At(7170,out hostCell);run.Guest.At(7170,out guestCell);
+                            Expect(hostCell==0&&guestCell==0,"Glance did not meet the seated pose");
                             Expect(run.Lift(6200)==0&&run.Away(6200)==0&&run.SeatWidth(6200)==53,"Unsteady seat");
                             var window=new Visit(skin,pose,who,guest,scene,side,130,0,true);
                             Expect(window.SeatWidth(6200)==0&&window.Gap<=130,"Window edge clipping");

@@ -60,6 +60,9 @@ namespace PixelJinx {
             parts.Add(new Part{Step=step,Start=Duration,End=end,Frames=model.clips[step.Id].frames});
         }
         public void Add(string key,int end,bool reverse=false){Add(new Step(key,reverse),end);}
+        public void Hold(string key,int end){
+            Add(key,end);parts[parts.Count-1].Frames=1;
+        }
         public void Connect(string from,string to,int end){
             var route=model.Path(from,to);
             if(route.Count==0){Add(to,end);return;}
@@ -101,12 +104,13 @@ namespace PixelJinx {
                 Host.Add("ledge",1450);
                 Host.Add(scene.host,4040);
                 Host.Add("card-kick",5650);
-                Host.Add("ledge",8150);
+                // Both glance strips begin and end on ledge cell zero.
+                Host.Hold("ledge",8150);
                 Host.Add("card-beaming",Duration);
                 Guest.Add("on-edge",1680);
                 Guest.Add(scene.guest,4060);
                 Guest.Add("card-tilt",5650);
-                Guest.Add("ledge",7560);
+                Guest.Hold("ledge",7560);
                 Guest.Add("card-beaming",9430);
                 Guest.Add("on-edge",Duration,true);
                 return;

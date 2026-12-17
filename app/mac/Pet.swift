@@ -74,7 +74,7 @@ private final class PetView: NSView {
         if shelf { PetShelf(look: look).draw(in: bounds, width: shelfWidth, context: g) }
         g.setBlendMode(shelf ? .normal : .copy)
         if mirroredCel { g.translateBy(x:bounds.width,y:0);g.scaleBy(x:-1,y:1) }
-        if let cel = cel { g.draw(cel, in: bounds) }
+        if let cel { g.draw(cel, in: bounds) }
     }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func mouseDown(with event: NSEvent) {
@@ -259,9 +259,12 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var idle = IdleSchedule()
     private var moments = QuietMoments(at: CACurrentMediaTime())
     private var glance: Glance?
+    private var pendingGlance: Bool?
     private let book: VisitBook
     private var visits = VisitSchedule(at: CACurrentMediaTime())
     private var visit: VisitScene?
+    private var visitStep: Step?
+    private var invited: String?
     private let visitLayer = VisitLayer()
     private var bubbles = SoapBubbles()
     private lazy var chimes: [NSSound] = (0...2).compactMap { n in
@@ -283,6 +286,7 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var landing = false
     private var walkAnchor = CGPoint.zero
     private var walkLimits = CGRect.zero
+    private var interruptedMove: (from: CGPoint, to: CGPoint)?
     private let testing: Bool
     static let sizes: [Int] = [80, 120, 160, 200, 240, 320]
     private struct SavedPosition: Codable {
@@ -305,7 +309,7 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func positionData() -> Data? {
         guard !play.changing, pointer == nil, size > 0 else { return nil }
         let base = flying || play.clip.path != nil || play.clip.light != nil ? walkAnchor : panel.frame.origin
-        let pose = perch.map { play.skin.freePose($0.restore) } ?? play.rest
+        let pose = play.rest == "ledge" ? perch.map { play.skin.freePose($0.restore) } ?? play.rest : play.rest
         let saved = SavedPosition(look:name, pose:pose, x:base.x, y:base.y,
                                   side:Int(size.rounded()), automatic:options.automatic)
         return try? JSONEncoder().encode(saved)
@@ -392,7 +396,7 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         stopGlance()
         endVisit()
         visitLayer.dismiss()
-        endFlight()
+        stopMotion()
         bringOnscreen()
         renewPerch()
         resetWalk(at: now)
@@ -424,19 +428,17 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let s = closestScreen(to: point ?? panel.frame.center) else { return }
         panel.setFrameOrigin(panel.frame.within(s.visibleFrame))
     }
-    private func endFlight() {
-        guard flying else {return}
-        flying=false
-        let pose=play.rest
-        let pending=play.costume?.target
-        play=Playback(play.skin,fps:library.index.fps,at:now,pose:pose)
-        beginStep(at:now)
-        if let pending=pending { switchSkin(pending) }
+    private func stopMotion() {
+        guard flying || play.clip.path != nil || play.clip.light != nil || play.travel != .zero else { return }
+        // A manual move owns the new anchor. Keep the visible drawing
+        // and its exit cels, dropping only the trip back to the old one.
+        if !play.changing { settle(play.rest) }
+        interruptedMove = nil
         delayAmbient()
     }
     private func resetPosition() {
         endVisit()
-        endFlight()
+        stopMotion()
         unseat()
         guard let rect = homeScreen?.visibleFrame else { return }
         let steps = library.index.skins.values.flatMap { $0.clips.values }
@@ -448,7 +450,7 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     private func resize(_ value: CGFloat) {
         endVisit()
-        endFlight()
+        stopMotion()
         let r = panel.frame
         let new = NSRect(x: round(r.midX - value / 2), y: round(r.minY + (size - value) * 7 / cellSize),
                          width: value, height: value)
@@ -547,19 +549,20 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func stopAmbient() {
         guard play.playingAmbient else { return }
         let t = now
-        if flying { panel.setFrameOrigin(walkAnchor) }
-        play.interruptAmbient(at: t)
+        let prior = play.step.key
+        play.interruptAmbient(at: t, displayed: currentCell)
         idle.reschedule(t, options.pace)
-        beginStep(at: t)
+        afterRequest(from: prior, at: t)
     }
     private func ambient(at t: TimeInterval) {
-        guard options.automatic, visit == nil, glance == nil, !manualPause, !concealed, !menuVisible,
-              pointer == nil, clickTimer == nil, play.clip.kind == .pose else { return }
+        guard options.automatic, visit == nil, glance == nil, pendingGlance == nil, !manualPause, !concealed, !menuVisible,
+              pointer == nil, clickTimer == nil, play.atRest else { return }
+        let prior = play.step.key
         if canReceiveFriend && controls == nil,
            let nap = moments.nap(at: t, skin: play.skin, pose: play.rest, options: options) {
-            play.startAmbient(nap, at: t)
+            play.startAmbient(nap, at: t, displayed: currentCell)
             idle.reschedule(t, options.pace)
-            beginStep(at: t)
+            afterRequest(from: prior, at: t)
             return
         }
         guard t >= idle.actionAt || (options.autoPose && t >= idle.poseAt) else { return }
@@ -571,15 +574,19 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .look(let target): switchSkin(target); return
         case .pose(let target):
             clearPerch()
-            play.startAmbient(target, at: t)
-        case .action(let id): play.startAmbient(id, at: t)
+            play.startAmbient(target, at: t, displayed: currentCell)
+        case .action(let id): play.startAmbient(id, at: t, displayed: currentCell)
         }
-        if play.playingAmbient { beginStep(at: t) }
+        if play.playingAmbient { afterRequest(from: prior, at: t) }
     }
 
     private func beginStep(at t: TimeInterval) {
+        interruptedMove = nil
         glance = nil
-        if landing && play.clip.kind == .pose { landing = false }
+        if perch != nil && !play.changing && play.rest != "ledge" &&
+            play.clip.from != "ledge" && play.clip.to != "ledge" { clearPerch() }
+        if landing && play.atRest { landing = false }
+        if play.step.key == "lift" && pointer?.moved == true { play.dragging = true }
         bubbles = SoapBubbles()
         visitLayer.dismiss()
         do { sheet = try library.open(play.clip) }
@@ -601,24 +608,43 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         render(at: t)
         updateControls()
     }
+    private func afterRequest(from prior: String, at t: TimeInterval) {
+        if play.step.key != prior {
+            beginStep(at: t)
+            return
+        }
+        if play.retiring && play.started == t {
+            if flying || play.clip.path != nil || play.clip.light != nil {
+                var target = walkAnchor
+                if landing && prior == "parachute" { target.y = walkLimits.minY }
+                interruptedMove = (panel.frame.origin, target)
+                clearLights()
+            }
+            visitLayer.dismiss()
+        }
+        library.prepare(play)
+    }
     private func perform(_ id: String, returningTo pose: String? = nil) {
         guard !play.changing, let clip = play.skin.clips[id] else { return }
+        invited = nil
+        stopGlance()
         endVisit()
         if manualPause { manualPause = false; adjustClock() }
         if hidden { show(true) }
-        stopAmbient()
         let destination = clip.travel(id) != .zero && pose == "ledge" ? perch.map { play.skin.freePose($0.restore) } ?? pose : pose
         let endPose = clip.kind == .pose ? id : (destination ?? clip.to)
-        if endPose != "ledge" || clip.travel(id) != .zero { clearPerch() }
+        // Keep a real window as support through the stand-up cels. A
+        // reversal during this turn can still sit down on that window.
+        if endPose != "ledge" && windowSupport == nil { perch = nil }
         let t = now
         delayAmbient()
         idle.poseAt = 0
         if play.skin.clips[id]?.kind == .action { reactions.last = id }
-        let immediate = play.clip.kind == .pose
-        play.request(id, at: t, returnTo: destination)
-        if immediate { beginStep(at: t) } else { library.prepare(play) }
+        let prior = play.step.key
+        play.request(id, at: t, returnTo: destination, displayed: currentCell)
+        afterRequest(from: prior, at: t)
         if clip.kind == .pose {
-            if play.clip.kind == .pose { idle.arrive(play.rest, at: t, pace: options.pace) }
+            if play.atRest { idle.arrive(play.rest, at: t, pace: options.pace) }
             savePosition()
         }
         updateControls()
@@ -630,25 +656,28 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func switchSkin(_ key: String) {
         guard !play.changing, !play.dragging, pointer == nil, key != name,
               let target = library.index.skins[key] else { return }
+        invited = nil
+        stopGlance()
         endVisit()
         cancelClicks()
         if manualPause { manualPause = false; adjustClock() }
         if hidden { show(true) }
-        stopAmbient()
         if !target.canPerch { clearPerch() }
         guard let effect = library.index.swaps?[name + "-" + key], effect.target == key else {
             resetSkin(key)
             return
         }
         let t = now
-        let immediate = play.clip.kind == .pose
-        play.change(effect, to: target, at: t)
+        let prior = play.step.key
+        play.change(effect, to: target, at: t, displayed: currentCell)
         updateControls()
         delayAmbient()
-        if immediate { beginStep(at: t) } else { library.prepare(play) }
+        afterRequest(from: prior, at: t)
     }
     private func resetSkin(_ key: String) {
         guard let skin = library.index.skins[key] else { return }
+        invited = nil
+        stopGlance()
         endVisit()
         cancelClicks()
         clearPerch()
@@ -667,6 +696,7 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard play.travel != .zero || play.clip.air != nil || play.clip.path != nil || play.clip.light != nil else { return }
         walkLimits = closestScreen(to: panel.frame.center)?.visibleFrame ?? panel.frame
         walkAnchor = panel.frame.origin
+        if play.retiring { interruptedMove = nil; return }
         let progress = play.walkProgress(at: t)
         if !flying, let p=play.clip.path?[play.frame(at:t)] {
             walkAnchor.x -= CGFloat(p[0]) * size / cellSize
@@ -697,6 +727,15 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
                        y:round(walkAnchor.y+(targetY-walkAnchor.y)*v))
     }
     private func moveAlongPath(_ t: TimeInterval) {
+        if let interruptedMove, pointer?.moved != true {
+            let u = min(1, max(0, (t-play.started)/play.duration))
+            let f = u*u*(3-2*u)
+            let a = interruptedMove.from, b = interruptedMove.to
+            let p = CGPoint(x: round(a.x+(b.x-a.x)*f), y: round(a.y+(b.y-a.y)*f))
+            if panel.frame.origin != p { panel.setFrameOrigin(p) }
+            return
+        }
+        if play.retiring { return }
         if play.clip.light != nil && pointer?.moved != true {
             let point=showPoint(play.frame(at:t))
             if panel.frame.origin != point {panel.setFrameOrigin(point)}
@@ -718,7 +757,7 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if pos != panel.frame.origin {panel.setFrameOrigin(pos)}
     }
     private func moveWalk(to progress: Double) {
-        guard play.travel != .zero, pointer?.moved != true else { return }
+        guard play.travel != .zero, pointer?.moved != true, !play.retiring else { return }
         var r = panel.frame
         r.origin.x = round(walkAnchor.x + walkOffset.x * progress)
         r.origin.y = round(walkAnchor.y + walkOffset.y * progress)
@@ -732,7 +771,7 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         lights.lines=[]
     }
     private func paintLights(_ i:Int) {
-        guard !concealed, i>=0, let fx=play.clip.light, fx.indices.contains(i), !fx[i].isEmpty else {clearLights();return}
+        guard !concealed, !play.retiring, i>=0, let fx=play.clip.light, fx.indices.contains(i), !fx[i].isEmpty else {clearLights();return}
         let r=showPoint(min(i,play.clip.frames-27))
         let bounds=CGRect(x:r.x-size/2,y:r.y-size*24/160,width:size*2,height:size*208/160)
         if trail.frame != bounds {trail.setFrame(bounds,display:false)}
@@ -743,7 +782,8 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func render(at t: TimeInterval) {
         let idx = play.frame(at: t)
         if idx != currentCell {
-            sprite.mirroredCel = flying && idx>=17 && idx<play.clip.frames-17 && walkAnchor.x+size*0.5>walkLimits.midX
+            sprite.mirroredCel = flying && idx>=17 && idx<play.clip.frames-17 &&
+                (play.retiring ? sprite.mirroredCel : walkAnchor.x+size*0.5>walkLimits.midX)
             updateShelf(idx)
             paintLights(idx)
             if !sheet.sameCel(idx, as: currentCell) { sprite.cel = sheet.frame(idx) }
@@ -768,14 +808,18 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 let target = play.spinning ? play.costume?.target : nil
                 guard play.advance(at: t) else { break }
                 if let target = target { name = target; reactions = Reactions() }
-                if play.clip.kind == .pose {
+                if play.atRest {
+                    play.started = t
                     idle.arrive(play.rest, at: t, pace: options.pace, changedLook: rotating)
                     savePosition()
                 }
                 beginStep(at: t)
             }
             render(at: t)
-            if options.automatic && options.visitorsEnabled && t >= visits.due && controls == nil && play.clip.kind == .pose {
+            if let requested = invited, play.atRest {
+                invited = nil
+                startVisit(at: t, requested: requested)
+            } else if options.automatic && options.visitorsEnabled && t >= visits.due && controls == nil && play.atRest {
                 startVisit(at: t)
             }
             if visit == nil {
@@ -823,15 +867,14 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if !track.moved {
             guard hypot(dx, dy) > 3 else { return }
             stopAmbient()
-            endFlight()
+            stopMotion()
             track.restore = perch.map { play.skin.freePose($0.restore) } ?? (play.rest == "ledge" ? play.skin.home : nil)
             clearPerch()
             track.moved = true
             pointer = track
             cancelClicks()
-            if !manualPause, play.clip.kind == .pose, play.skin.clips["lift"]?.from == play.step.key {
+            if !manualPause, play.atRest, play.skin.clips["lift"]?.from == play.step.key {
                 perform("lift")
-                play.dragging = true
             }
         }
         panel.setFrameOrigin(CGPoint(x: track.origin.x + dx, y: track.origin.y + dy))
@@ -863,13 +906,13 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func updateShelf(_ frame: Int, step: Step? = nil) {
-        let key = step?.key ?? play.step.key
         let c = step.flatMap { play.skin.clips[$0.key] } ?? play.clip
         var width = 0
         if (perch == nil || perch?.edge == .shelf) && pointer?.moved != true {
-            if key == "on-edge" {
+            if c.kind == .transition && (c.to == "ledge" || c.from == "ledge") {
                 // Playback.frame already maps the reverse transition.
-                width = min(53, max(0, (frame-15)*3))
+                let toward = c.to == "ledge" ? frame : c.frames-1-frame
+                width = min(53, max(0, (toward*53/max(1,c.frames)-15)*3))
             } else if c.from == "ledge" && c.to == "ledge" {
                 width = flying || c.path != nil ? max(0, 53-5*min(frame,c.frames-1-frame)) : 53
             }
@@ -882,10 +925,10 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     private func settle(_ pose: String) {
         let t = now
-        let immediate = play.clip.kind == .pose
-        play.request(pose, at: t)
-        if immediate { beginStep(at: t) }
-        else { library.prepare(play); updateShelf(currentCell) }
+        let prior = play.step.key
+        play.request(pose, at: t, displayed: currentCell)
+        afterRequest(from: prior, at: t)
+        updateShelf(currentCell)
     }
     private func unseat() {
         guard let current = perch else { return }
@@ -912,10 +955,15 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         else if let screen = homeScreen { live = WindowEdge.live(number, primaryTop: screen.frame.maxY) }
         else { live = nil }
         guard let live = live, live.number == number, live.layer == 0 else {
-            endVisit()
+            endVisit(finished: true)
             if !manualPause && options.perchEnabled && play.skin.clips["parachute"] != nil {
                 clearPerch()
-                stopAmbient()
+                // A vanished support takes priority over any queued
+                // gesture. Open the canopy now, from this exact anchor.
+                invited = nil
+                stopGlance()
+                play = Playback(play.skin, fps: library.index.fps, at: now, pose: "ledge")
+                currentCell = -1
                 landing = true
                 perform("parachute", returningTo: play.skin.freePose(current.restore))
             } else { unseat() }
@@ -934,7 +982,10 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     private func finishDrag(at point: CGPoint, restore: String?, simulated: [WindowEdge]? = nil) {
         delayAmbient()
-        if play.dragging { play.release(at: now) }
+        if play.dragging || play.next.first?.key == "lift" {
+            play.dragging = false
+            settle(play.rest)
+        }
         idle.reschedule(now, options.pace)
         if options.perchEnabled, play.skin.canPerch, !play.changing,
            let area = closestScreen(to: point)?.visibleFrame,
@@ -945,18 +996,16 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
            }), let p = edge.position(panel.frame, in: area) {
             let original = restore ?? play.rest
             let previous = play.skin.freePose(original)
-            if play.clip.path != nil || play.clip.light != nil || play.travel != .zero {
-                play = Playback(play.skin, fps: library.index.fps, at: now, pose: play.rest)
-            }
             perch = Perch(edge: edge, restore: previous, centerX: p.x+size/2)
             nextWindowCheck = CACurrentMediaTime() + 0.8
             panel.setFrameOrigin(p)
             settle("ledge")
+            resetWalk(at: now)
         } else {
             bringOnscreen(near: point)
             resetWalk(at: now)
             if let original = restore { settle(play.skin.freePose(original)) }
-            else if !manualPause, play.clip.kind == .pose, play.skin.clips["bounce"]?.from == play.step.key {
+            else if !manualPause, play.atRest, play.skin.clips["bounce"]?.from == play.step.key {
                 perform("bounce")
             }
         }
@@ -1061,7 +1110,7 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .hide: show(hidden)
         case .recover: recover()
         case .land:
-            if flying && !play.changing { panel.setFrameOrigin(walkAnchor); endFlight(); bringOnscreen() }
+            if flying && !play.changing { perform(play.rest) }
         case .quit: if !testing { NSApp.terminate(nil) }
         }
         updateControls()
@@ -1296,7 +1345,33 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         updateControls()
     }
 
+    // Render the actual view and a single original cel into identical
+    // RGBA targets. Even a fully opaque double exposure alters the bytes.
+    private func compareOriginalPixels() -> Bool {
+        let n = library.index.size
+        func target() -> CGContext? {
+            CGContext(data: nil, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n*4,
+                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        }
+        guard let view = target(), let expected = target(),
+              let a = view.data, let b = expected.data else { return false }
+        let bounds = sprite.bounds
+        view.scaleBy(x: CGFloat(n)/bounds.width, y: CGFloat(n)/bounds.height)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: view, flipped: false)
+        sprite.draw(bounds)
+        NSGraphicsContext.restoreGraphicsState()
+        let rect = CGRect(x: 0, y: 0, width: n, height: n)
+        expected.interpolationQuality = .none
+        expected.setShouldAntialias(false)
+        if sprite.shelf { PetShelf(look: name).draw(in: rect, width: sprite.shelfWidth, context: expected) }
+        if sprite.mirroredCel { expected.translateBy(x: rect.width, y: 0); expected.scaleBy(x: -1, y: 1) }
+        expected.draw(sheet.frame(currentCell), in: rect)
+        return memcmp(a, b, n*n*4) == 0
+    }
+
     private func compareDisplayedAlpha(mosaic: CGContext? = nil, tile: Int = 0) -> Bool {
+        guard compareOriginalPixels() else { return false }
         let n = library.index.size
         guard let snapshot = sprite.bitmapImageRepForCachingDisplay(in: sprite.bounds),
               let ctx = CGContext(data: nil, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4,
@@ -1357,7 +1432,7 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
             options.perchEnabled=previous; return
         }
         func finish() {
-            for _ in 0..<12 where play.clip.kind != .pose {
+            for _ in 0..<12 where !play.atRest {
                 play.started = now - play.duration - 0.001
                 refresh()
             }
@@ -1453,7 +1528,7 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if shouldAttach && perch == nil, let area = homeScreen?.visibleFrame {
                 panel.setFrameOrigin(CGPoint(x:round(area.midX-80),y:area.minY))
                 finishDrag(at:panel.frame.center,restore:nil,simulated:[])
-                for _ in 0..<8 where play.clip.kind != .pose {
+                for _ in 0..<8 where !play.atRest {
                     play.started = now - play.duration - 0.001; refresh()
                 }
             }
@@ -1485,6 +1560,7 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         checkCycle()
         checkActivityAndPanel()
         checkVisits()
+        checkSwitching()
         require(chimes.count == 3 && chimes.allSatisfy { $0.duration > 0.29 && $0.duration < 0.55 }, "costume chimes")
         let rows = library.index.skins.values.reduce(0) { $0 + ($1.clips.count + 5) / 6 } + ((library.index.swaps?.count ?? 0) + 5) / 6
         var gallery: CGContext?
@@ -1576,8 +1652,11 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 play.request("lift", at: 0)
                 play.dragging = true
                 require(!play.advance(at: 6), "drag hold")
-                play.release(at: 6)
-                require(play.advance(at: 6.4) && play.step.key == play.skin.home, "drag release")
+                let held = play.frame(at: 6)
+                play.dragging = false
+                play.request(play.rest, at: 6, displayed: held)
+                require(play.take?.first == held && play.advance(at: 6+play.duration+0.01) &&
+                        play.step.key == play.skin.home, "drag release")
                 resetSkin(skin)
             }
             for n in [80, 120, 160, 200, 240, 320, 160] {
@@ -1733,11 +1812,11 @@ private extension Pet {
             if !result { fputs("UI check failed: " + message + "\n", stderr); exit(1) }
         }
         func finish() {
-            for _ in 0..<12 where play.clip.kind != .pose {
+            for _ in 0..<12 where !play.atRest {
                 play.started = now - play.duration - 0.001
                 refresh()
             }
-            verify(play.clip.kind == .pose && play.next.isEmpty && !play.playingAmbient, "unfinished sequence")
+            verify(play.atRest && play.next.isEmpty && !play.playingAmbient, "unfinished sequence")
         }
         for look in library.index.looks {
             options = PetOptions()
@@ -1751,6 +1830,11 @@ private extension Pet {
             let deadline = idle.poseAt
             idle.actionAt = 0
             refresh()
+            if play.retiring {
+                verify(play.playingAmbient && play.step.key == seat, "seated pose release")
+                play.started = now-play.duration-0.001
+                refresh()
+            }
             verify(play.playingAmbient && play.clip.from == seat && play.clip.kind == .action, "seated idle " + look)
             idle.poseAt = 0
             refresh()
@@ -1827,25 +1911,34 @@ private extension Pet {
 
 private extension Pet {
     func touched() {
+        invited = nil
         moments.touched(at: now)
         stopGlance()
     }
 
     func stopGlance() {
         moments.suspendLook()
+        pendingGlance = nil
         guard glance != nil else { return }
-        beginStep(at: now)
+        let t = now
+        play.started = t
+        beginStep(at: t)
     }
 
     func watchCursor(_ cursor: CGPoint, at t: TimeInterval) {
         guard canReceiveFriend, options.automatic, !options.muted.contains(.mood), controls == nil,
-              visit == nil, play.clip.kind == .pose, !play.playingAmbient, play.next.isEmpty else {
-            stopGlance()
-            return
-        }
-        if glance == nil, let look = moments.watch(cursor, near: panel.frame, at: t) {
+              visit == nil, !play.playingAmbient else { stopGlance(); return }
+        if pendingGlance != nil && play.retiring { return }
+        guard play.atRest, play.next.isEmpty else { stopGlance(); return }
+        if glance == nil {
+            guard let left = pendingGlance ?? moments.watch(cursor, near: panel.frame, at: t)?.left else { return }
+            if pendingGlance == nil && play.settlePose(at: t, displayed: currentCell) {
+                pendingGlance = left
+                return
+            }
+            pendingGlance = nil
             guard let eyes = try? library.glance(name, pose: play.rest) else { return }
-            glance = look
+            glance = Glance(started: t, left: left)
             sheet = eyes
             currentCell = -1
         }
@@ -1868,20 +1961,26 @@ private extension Pet {
     }
 
     func startVisit(at t: TimeInterval, requested: String? = nil) {
-        guard canReceiveFriend, visit == nil, glance == nil else { return }
+        guard canReceiveFriend, visit == nil, glance == nil, pendingGlance == nil else { return }
         if let requested {
             guard requested != name, library.index.skins[requested] != nil else { return }
             controls?.close()
-            // An explicit invitation can replace an ordinary gesture, just
-            // as a direct action can take priority over an idle gesture.
-            if play.clip.kind != .pose {
-                if flying || play.clip.path != nil || play.clip.light != nil { panel.setFrameOrigin(walkAnchor) }
-                play = Playback(play.skin, fps: library.index.fps, at: t, pose: play.rest)
-                beginStep(at: t)
+            // Wait for the current release and its return path. Resetting
+            // Playback here would teleport a moving host or skip a turn.
+            if !play.atRest {
+                invited = requested
+                let prior = play.step.key
+                play.request(play.rest, at: t, displayed: currentCell)
+                afterRequest(from: prior, at: t)
+                return
             }
         } else {
             guard options.automatic, options.visitorsEnabled, t >= visits.due, controls == nil,
-                  play.clip.kind == .pose, play.next.isEmpty, !play.playingAmbient else { return }
+                  play.atRest, play.next.isEmpty, !play.playingAmbient else { return }
+        }
+        if play.settlePose(at: t, displayed: currentCell) {
+            invited = requested
+            return
         }
         guard let area = closestScreen(to: panel.frame.center)?.visibleFrame,
               let (id, story) = visits.reserve(at: t, host: name, requested: requested,
@@ -1898,10 +1997,11 @@ private extension Pet {
     func renderVisit(_ scene: VisitScene, at t: TimeInterval) {
         let elapsed = t - scene.started
         guard elapsed >= 0, elapsed < VisitScene.duration, canReceiveFriend,
-              let area = closestScreen(to: panel.frame.center)?.visibleFrame else { endVisit(); return }
+              let area = closestScreen(to: panel.frame.center)?.visibleFrame else { endVisit(finished: true); return }
         let layout = VisitLayout(host: panel.frame, screen: area, side: scene.side, support: windowSupport)
         do {
             let (step, frame, next) = try scene.sample(scene.host, look: name, at: elapsed, library: library)
+            visitStep = step
             if sheet !== next || currentCell != frame {
                 sprite.mirroredCel = false
                 updateShelf(frame, step: step)
@@ -1917,17 +2017,27 @@ private extension Pet {
         }
     }
 
-    func endVisit() {
+    func endVisit(finished: Bool = false) {
         guard visit != nil else { return }
         visit = nil
         visitLayer.dismiss()
-        idle.reschedule(now, options.pace)
-        beginStep(at: now)
+        let t = now
+        idle.reschedule(t, options.pace)
+        defer { visitStep = nil }
+        if !finished, let visible = visitStep, canReceiveFriend {
+            play.leaveVisit(visible, frame: currentCell, at: t)
+            if !play.atRest {
+                afterRequest(from: visible.key, at: t)
+                return
+            }
+        }
+        play.started = t
+        beginStep(at: t)
     }
 
     var canBlowBubbles: Bool {
         !concealed && !manualPause && !fullscreen && !options.passThrough && visit == nil &&
-        !play.changing && pointer == nil && !menuVisible && SoapBubbles.gestures.contains(play.step.key)
+        !play.changing && !play.retiring && pointer == nil && !menuVisible && SoapBubbles.gestures.contains(play.step.key)
     }
 
     func renderBubbles(at t: TimeInterval) {
@@ -1953,6 +2063,11 @@ private extension Pet {
     func checkVisits() {
         func verify(_ ok: Bool, _ label: String) {
             if !ok { fputs("UI check failed: " + label + "\n", stderr); exit(1) }
+        }
+        func finishPoseRelease() {
+            guard play.retiring && play.clip.kind == .pose else { return }
+            play.started = now-play.duration-0.001
+            refresh()
         }
         func snapshot(_ view: NSView) -> NSBitmapImageRep {
             view.layoutSubtreeIfNeeded()
@@ -2001,9 +2116,11 @@ private extension Pet {
         pointer = nil
         perform("hello")
         refresh()
+        finishPoseRelease()
         verify(visit == nil && play.step.key == "hello", "wait for action")
         resetSkin("classic")
         refresh()
+        finishPoseRelease()
         guard let first = visit else { verify(false, "first automatic visit"); return }
         verify(first.guestID == "clove" && first.story.id == "moth" && first.side == -1, "first visitor and side")
         renderVisit(first, at: first.started+4.5)
@@ -2017,7 +2134,10 @@ private extension Pet {
         resetSkin("clove")
         visits = VisitSchedule(at: now)
         visits.due = 0
+        play.started = now-0.65
         refresh()
+        verify(play.retiring && visit == nil && compareOriginalPixels(), "settle before automatic visit")
+        finishPoseRelease()
         verify(visit?.guestID == "classic" && visit?.story.id == "shark", "Clove gets the original")
         handle(.hide)
         verify(visit == nil && !visitLayer.visible && hidden, "hide cleans visit")
@@ -2140,6 +2260,7 @@ private extension Pet {
         beginStep(at: now)
         visits.due = 0
         refresh()
+        finishPoseRelease()
         guard let meeting = visit else { verify(false, "automatic sill visit"); return }
         renderVisit(meeting, at: meeting.started+5.63)
         verify(meeting.story.id == "sill" && sprite.shelf && visitLayer.items.first?.shelf != nil &&
@@ -2169,7 +2290,7 @@ private extension Pet {
                                  layer: 0, number: 42)
         panel.setFrameOrigin(CGPoint(x: area.midX-80, y: area.midY-40))
         finishDrag(at: panel.frame.center, restore: nil, simulated: [support])
-        for _ in 0..<6 where play.clip.kind != .pose {
+        for _ in 0..<6 where !play.atRest {
             play.started = now-play.duration-0.01
             refresh()
         }
@@ -2217,5 +2338,223 @@ private extension Pet {
         resetSkin("classic")
         resetPosition()
         print("UI OK  all 13 visits, previews, blockers, live window, parachute, bubbles and cleanup")
+    }
+}
+
+private extension Pet {
+    func checkSwitching() {
+        func verify(_ ok: Bool, _ label: String) {
+            guard ok else { fputs("UI switch check failed: " + label + "\n", stderr); exit(1) }
+        }
+        func finish() {
+            for _ in 0..<12 where !play.atRest {
+                play.started = now-play.duration-0.001
+                refresh()
+            }
+            verify(play.atRest && play.next.isEmpty, "unfinished queue")
+        }
+        guard let area = homeScreen?.visibleFrame else { return }
+        let origin = CGPoint(x: round(area.midX-80), y: round(area.midY-80))
+        options = PetOptions()
+        moments = QuietMoments(at: now)
+        visits = VisitSchedule(at: now)
+        panel.setFrameOrigin(origin)
+        for look in library.index.looks {
+            resetSkin(look)
+            for pose in play.skin.poses where pose != "ledge" {
+                play = Playback(play.skin, fps: library.index.fps, at: now, pose: pose)
+                beginStep(at: now)
+                perform("ledge")
+                verify(play.clip.kind == .transition && play.settlingPose == "ledge" && play.next.count == 1,
+                       "direct ledge " + pose)
+                play.started = now-play.duration*0.49
+                refresh()
+                let width = sprite.shelfWidth, cell = currentCell
+                perform(pose)
+                verify(play.step.reversed && play.frame(at: now) == cell && sprite.shelfWidth == width &&
+                       width > 0 && width < 53, "reverse ledge " + pose)
+                finish()
+                verify(play.step.key == pose && !sprite.shelf, "ledge cleanup")
+            }
+        }
+        resetSkin("classic")
+        let t = now
+        let left = CGPoint(x: panel.frame.minX-10, y: panel.frame.midY)
+        play.started = t-0.8
+        refresh()
+        let standing = currentCell
+        watchCursor(.zero, at: t-2)
+        watchCursor(left, at: t-1)
+        watchCursor(left, at: t)
+        verify(pendingGlance == true && play.take?.first == standing && compareOriginalPixels(),
+               "finish animated pose before glancing")
+        finish()
+        watchCursor(left, at: t+1)
+        watchCursor(left, at: t+1.7)
+        verify(glance?.left == true && compareOriginalPixels(), "original gaze frame")
+        handle(.play("hello"))
+        verify(glance == nil && play.step.key == "hello" && currentCell == 0 &&
+               compareOriginalPixels(), "manual gaze interruption")
+        finish()
+        // Releasing a held drag should use its suspended drawing and
+        // leave the panel where the user dropped it.
+        play.started = now-0.5
+        refresh()
+        pointer = Press(point: panel.frame.center, origin: origin, local: .zero, moved: true)
+        perform("lift")
+        verify(play.retiring && !play.dragging, "lift queued from animated rest")
+        play.started = now-play.duration-0.001
+        refresh()
+        verify(play.dragging && play.step.key == "lift", "suspended lift")
+        play.started = now-5.5
+        refresh()
+        let suspended = currentCell
+        pointer = nil
+        finishDrag(at: panel.frame.center, restore: nil, simulated: [])
+        verify(play.take?.first == suspended && !play.dragging && compareOriginalPixels(), "lift landing")
+        finish()
+        verify(panel.frame.origin == origin && play.step.key == "stand", "fixed drop anchor")
+        // The current animated stand cell must be visible at the handoff.
+        play.started = now-0.8
+        refresh()
+        let resting = currentCell
+        perform("hello")
+        verify(play.retiring && play.step.key == "stand" && play.take?.first == resting &&
+               compareOriginalPixels(), "animated rest joint")
+        play.started = now-play.duration-0.001
+        refresh()
+        verify(play.step.key == "hello" && compareOriginalPixels(), "animated rest exit")
+        play.started = now-play.duration*0.42
+        refresh()
+        let hand = currentCell
+        perform("pizza")
+        let deadline = play.started+play.duration
+        verify(play.frame(at: play.started) == hand && play.retiring, "hand-off at visible frame")
+        perform("gamepad")
+        perform("blanket")
+        verify(play.started+play.duration == deadline && play.next.map(\.key) == ["knees-down","blanket","knees"],
+               "last request replaces older queue")
+        finish()
+        verify(play.step.key == "knees", "latest gesture")
+        play.startAmbient("nap", at: now)
+        beginStep(at: now)
+        play.started = now-play.duration*0.50
+        refresh()
+        let sleeping = currentCell
+        perform("blanket")
+        verify(play.frame(at: play.started) == sleeping && play.next.map(\.key) == ["blanket","knees"] &&
+               !play.playingAmbient && compareOriginalPixels(), "wake in place")
+        finish()
+        perform("blanket")
+        play.started = now-play.duration*0.45
+        refresh()
+        let held = currentCell
+        handle(.visit("clove"))
+        verify(visit == nil && invited == "clove" && play.frame(at: play.started) == held, "wait for invitation")
+        finish()
+        guard let scene = visit else { verify(false,"invitation lost"); return }
+        renderVisit(scene, at: scene.started+4.4)
+        let guestCell = currentCell
+        perform("wink")
+        verify(visit == nil && !visitLayer.visible && play.step.key == scene.story.host &&
+               play.frame(at: play.started) == guestCell && compareOriginalPixels(), "leave visit from displayed pose")
+        finish()
+        perform("gamepad")
+        for _ in 0..<4 where play.clip.kind == .transition {
+            play.started = now-play.duration-0.001
+            refresh()
+        }
+        play.started = now-play.duration*0.58
+        refresh()
+        switchSkin("clove")
+        verify(play.retiring && play.next.filter { $0 == .wardrobe }.count == 1 &&
+               compareOriginalPixels(), "one planned swap")
+        finish()
+        verify(name == "clove" && play.step.key == "cross", "restore after interrupted swap")
+
+        // Drag across the middle of the screen while flying or walking.
+        // No reflection, fresh playback, or pull back to the launch site.
+        resetSkin("classic")
+        for id in ["ride", "jump-up", "profile-left"] {
+            let clip = play.skin.clips[id]!
+            panel.setFrameOrigin(CGPoint(x: origin.x+50, y: origin.y))
+            play = Playback(play.skin, fps: library.index.fps, at: now, pose: clip.from)
+            beginStep(at: now)
+            perform(id)
+            play.started = now-play.duration*0.5
+            refresh()
+            let shown = currentCell, mirror = sprite.mirroredCel
+            stopMotion()
+            let drop = CGPoint(x: origin.x-50, y: origin.y)
+            panel.setFrameOrigin(drop)
+            finishDrag(at: panel.frame.center, restore: nil, simulated: [])
+            verify(play.take?.first == shown && play.retiring && sprite.mirroredCel == mirror &&
+                   compareOriginalPixels(), "drag moving drawing " + id)
+            play.started = now-play.duration*0.35
+            refresh()
+            verify(panel.frame.origin == drop && compareOriginalPixels(), "retain drop point " + id)
+            finish()
+            verify(panel.frame.origin == drop, "no pull to old anchor " + id)
+        }
+
+        // Optional contact sheet: one row per gesture, from the displayed
+        // source through the handoff to the first clean resting frame.
+        let ids = ["parachute","shoulder","powpow","skyhop","ride","profile-left","gamepad","nap"]
+        let path = CommandLine.arguments.dropFirst(6).first
+        let board = path == nil ? nil : NSImage(size: NSSize(width: 960, height: 160*ids.count))
+        board?.lockFocus()
+        func capture(_ row: Int, _ column: Int) {
+            verify(compareOriginalPixels(), "atlas pixels \(ids[row]) \(column)")
+            guard board != nil, let image = sprite.bitmapImageRepForCachingDisplay(in: sprite.bounds) else { return }
+            sprite.cacheDisplay(in: sprite.bounds, to: image)
+            let rect = NSRect(x: column*160, y: (ids.count-1-row)*160, width: 160, height: 160)
+            NSColor(calibratedWhite: row.isMultiple(of: 2) ? 0.96 : 0.91, alpha: 1).setFill()
+            rect.fill()
+            image.draw(in: rect, from:.zero, operation:.sourceOver, fraction:1, respectFlipped:false, hints:nil)
+        }
+        for (i,id) in ids.enumerated() {
+            resetSkin("classic")
+            panel.setFrameOrigin(origin)
+            let clip = play.skin.clips[id]!
+            play = Playback(play.skin, fps: library.index.fps, at: now, pose: clip.from)
+            beginStep(at: now)
+            perform(id)
+            play.started = now-play.duration*0.50
+            refresh()
+            let here = panel.frame.origin, shown = currentCell
+            capture(i,0)
+            perform(clip.to)
+            let start = play.started
+            verify(panel.frame.origin == here && play.frame(at: start) == shown && play.retiring,
+                   "no movement jump " + id)
+            let target = clip.travel(id) == .zero ? origin : here
+            for (column,dt) in [0, 1/play.fps, 2/play.fps, play.duration*0.5].enumerated() {
+                let t = start + dt
+                moveAlongPath(t)
+                moveWalk(to: play.walkProgress(at: t))
+                render(at:t)
+                capture(i,column+1)
+                if column == 3 {
+                    verify(abs(panel.frame.minX-(target.x+here.x)/2) <= 1 &&
+                           abs(panel.frame.minY-(target.y+here.y)/2) <= 1, "midpoint " + id)
+                }
+            }
+            finish()
+            verify(panel.frame.origin == target && play.step.key == clip.to,
+                   "landing " + id)
+            capture(i,5)
+        }
+        board?.unlockFocus()
+        if let path, let data = board?.tiffRepresentation, let rep = NSBitmapImageRep(data: data),
+           let png = rep.representation(using: .png, properties: [:]) {
+            do { try png.write(to: URL(fileURLWithPath:path)) }
+            catch { verify(false, "handoff PNG") }
+        }
+        options = PetOptions()
+        moments = QuietMoments(at: now)
+        visits = VisitSchedule(at: now)
+        resetSkin("classic")
+        resetPosition()
+        print("UI OK  exact RGBA cels, reversible ledges, rapid requests, waking, visits, costume, drags and landing")
     }
 }

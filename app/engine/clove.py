@@ -97,10 +97,14 @@ def card(k,i,n):
         dip=F(u,.044,.469)+.62*F(u,.542,.394)
         lift=F(u,.245,.413)
         leg=F(u,.384,.506)
-        goals=[hand(80+30*s,108+2*dip,g,'rest',2) for s in (-1,1)]
+        # Brace with the original jacket sleeves. Keep the wrists relative
+        # to the descending shoulders, including the small rebound.
+        chest = 2.9*dip-1.6*lift
+        goals=[hand(x+1.25*dip+3.7*s,110+chest-1.7*seat,g,'rest',.65)
+               for x,s in ((59,-1),(100,1))]
         feet=((-6*leg,-9*leg,-9*leg),(-3*lift,-5*lift,4*lift))
         return body(seat,2.21*dip,3.23*dip-1.9*lift,3.4*g,blink(u,.29,.54),
-                    ch=2.9*dip-1.6*lift,hy=2.9*dip-1.6*lift,hands=goals,feet=feet,wind=1.5*sin(p)*g)[0]
+                    ch=chest,hy=chest,hands=goals,feet=feet,wind=1.5*sin(p)*g)[0]
     if k in JUMPS:
         from clovemagic import fly
         begin,end,_,_,side=JUMPS[k]

@@ -42,8 +42,9 @@ namespace PixelJinx {
         bool RequestVisit(string guest){
             if(!Available||guest==pref.Look||(!String.IsNullOrEmpty(guest)&&!book.skins.ContainsKey(guest)))return false;
             quiet.Touch(clock.ElapsedMilliseconds);
-            StopLook();StopVisit();
+            StopLook(true);StopVisit(true);
             if(VisitSpace(SeatSide)*160.0/pref.Size<124)return false;
+            if(C.kind!="pose"||todo.Count>0)ReturnTo(Rest);
             requested=guest??"";
             return true;
         }
@@ -73,6 +74,7 @@ namespace PixelJinx {
             int side=SeatSide;
             double room=VisitSpace(side)*160.0/pref.Size;
             if(room<124){requested=null;return false;}
+            if(StartRelease())return true;
             string guest=String.IsNullOrEmpty(requested)?visits.Choose(pref.Look,book.Looks()):requested;
             requested=null;
             if(guest==null||guest==pref.Look)return false;
@@ -84,11 +86,22 @@ namespace PixelJinx {
             visitFrame=-1;automatic=false;
             return VisitorTick(ms);
         }
-        void StopVisit(){
+        void StopVisit(bool settle=false){
             requested=null;
             if(visit==null)return;
             string pose=visit.Pose;
             visitorLayer.Close();visitorLayer=null;visit=null;
+            if(settle){
+                // The short play used a separate clock. Resume on the exact
+                // visible host cel without inserting the initial pose first.
+                if(C.kind=="pose"&&now.Id==pose){
+                    if(sheetKey!=C.file){
+                        if(!StartRelease()){started=clock.ElapsedMilliseconds;Draw(0);}
+                    }else started=clock.ElapsedMilliseconds-(oldFrame*1000L+book.fps-1)/book.fps;
+                    Delay();DelayPose();return;
+                }
+                ReturnTo(pose);return;
+            }
             Begin(new Step(pose));DelayPose();Draw(0);
         }
         void ClearBubbles(){
@@ -133,8 +146,8 @@ namespace PixelJinx {
             drop=null;Desktop.Clamp(pref);
             Begin(new Step(perch!=null?"ledge":restore));DelayPose();Draw(0);
         }
-        void StopEffects(){
-            StopLook();ClearBubbles();StopVisit();EndFall(false);
+        void StopEffects(bool settle=false){
+            StopLook(settle);ClearBubbles();StopVisit(settle);EndFall(false);
         }
     }
 }

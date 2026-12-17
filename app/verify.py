@@ -1,8 +1,13 @@
 """Check complete atlases without changing local animation data."""
 import json
-from itertools import permutations
+from itertools import combinations, permutations
+import numpy as np
 from pathlib import Path
 from PIL import Image
+if __package__:
+    from .engine import release
+else:
+    from engine import release
 
 APP = Path(__file__).resolve().parent
 ATLAS = APP / 'atlas'
@@ -122,6 +127,121 @@ def verify_legwear(originals):
     print('OK: 12 front shoes match the masters, 18 seated costumes checked.')
 
 
+def cloth_counts(frame):
+    # Quantize colours to ignore fine outlines and normal translations. A
+    # sudden change of an entire garment shifts these populations at once.
+    coat = np.asarray(frame)[86:147, 48:115]
+    bins = np.where(coat[:, :, 3], 1 + (coat[:, :, :3] // 64) @ [16, 4, 1], 0)
+    # Check the waist independently: boots moving up into the frame can
+    # otherwise cancel a change of the same colour at the hem.
+    return np.stack([np.bincount(region.ravel(), minlength=65)
+                     for region in (bins[:47], bins)])
+
+
+def garment_delta(a, b):
+    return np.abs(a-b).sum(axis=1).max() // 2
+
+
+def verify_no_wipe(frames, filename):
+    """Reject a crop boundary travelling through an otherwise frozen body."""
+    # A wipe can preserve the entire palette and still look like a reload.
+    # Compare each end to its own pose. Also catch independently timed strips.
+    for direction, sequence in [('from', frames), ('to', frames[::-1])]:
+        for left, right in ((50,109), (54,72), (72,91), (91,110)):
+            region = sequence[:22, :, left:right]
+            changed = (region[1:] != region[0]).sum(axis=2) >= 2
+            bottom = np.where(changed.any(axis=1),
+                              changed.shape[1] - changed[:, ::-1].argmax(axis=1), 0)
+            start = advances = 0
+            for i, dy in enumerate(np.diff(bottom), 1):
+                if not 0 <= dy <= 13:
+                    start, advances = i, 0
+                elif dy:
+                    advances += 1
+                # A boot swinging down can advance through the shin alone.
+                # A body wipe advances from the shoulder through the waist.
+                wipe = advances >= 7 and bottom[start] <= 16 and bottom[i] >= 48
+                require(not wipe,
+                        f'{filename} {direction} vertical wipe at x={left}..{right-1}')
+
+
+def verify_transitions(looks, originals):
+    """Every pair must have its own reversible clip, with no third rest pose."""
+    total = 0
+    for name, look in looks.items():
+        poses = {key: originals[name, key] for key, c in look['clips'].items() if c['kind']=='pose'}
+        expected = {frozenset(pair) for pair in combinations(poses, 2)}
+        for clip in look['clips'].values():
+            if clip['kind'] != 'transition':
+                continue
+            pair = frozenset((clip['from'], clip['to']))
+            require(pair in expected, f"{clip['file']}: invalid or duplicate transition")
+            expected.remove(pair)
+            total += 2
+            others = {data: key for key, data in poses.items() if key not in pair}
+            previous = None
+            body = []
+            with Image.open(ATLAS / clip['file']) as sheet:
+                for i in range(clip['frames']):
+                    x, y = (i % clip['cols']) * 160, (i // clip['cols']) * 160
+                    frame = sheet.crop((x, y, x+160, y+160)).convert('RGBA')
+                    body.append(np.asarray(frame)[78:154].view(np.uint32)[:, :, 0])
+                    detour = others.get(frame.tobytes())
+                    require(not detour, f"{clip['file']}: detour via {detour} at frame {i}")
+                    counts = cloth_counts(frame)
+                    if previous is not None:
+                        delta = garment_delta(counts, previous)
+                        require(delta <= 200, f"{clip['file']} garment jump at {i}: {delta} pixels")
+                    previous = counts
+            verify_no_wipe(np.stack(body), clip['file'])
+        require(not expected, f"{name}: missing direct transitions {sorted(map(sorted, expected))}")
+    print(f'OK: {total} direct pose changes including reversals, no detours or garment jumps.')
+
+
+def verify_contact(frame, neighbour, filename, direction):
+    # A single injected rest drawing can pass an endpoint comparison even
+    # though the next drawing uses a different body origin or costume.
+    delta = np.count_nonzero(np.any(np.asarray(frame) != np.asarray(neighbour), axis=2))
+    cloth = garment_delta(cloth_counts(frame), cloth_counts(neighbour))
+    require(delta <= 700 and cloth <= 150,
+            f'{filename} {direction} seam: {delta} changed pixels, garment delta {cloth}')
+
+
+def verify_release(clip, cells, sheet):
+    """Every drawing, including extended takes, must reach an exact pose."""
+    label = clip['file'] + ' / releaseNext'
+    steps = clip.get('releaseNext')
+    require(isinstance(steps, list) and len(steps) == cells, label + ' size')
+    require(all(type(i) is int and 0 <= i < cells for i in steps), label + ' index')
+    ends = (0, clip['frames'] - 1)
+    require(all(steps[i] == i for i in ends), label + ' endpoint')
+    done = set(ends)
+    for i in range(cells):
+        path = set()
+        while i not in done:
+            require(i not in path, f'{label} cycle at {i}')
+            path.add(i)
+            i = steps[i]
+        done.update(path)
+
+    # An acyclic route straight to frame zero still causes a visible pop.
+    # Check non-neighbour links against the actual atlas, not cached stats.
+    tracks = clip.get('linger', {}).get('tracks', [range(clip['frames'])])
+    neighbours = {(a, b) for row in tracks for a, b in zip(row, row[1:])}
+    jumps = [(a, b) for a, b in enumerate(steps) if a != b and
+             (a, b) not in neighbours and (b, a) not in neighbours]
+    if jumps:
+        samples = release.samples(sheet, clip)
+        adjacent = np.diff(samples[:clip['frames']], axis=0)
+        limit = release.join_limit(np.sum(adjacent ** 2, axis=1))
+        a, b = zip(*jumps)
+        changes = np.sum((samples[list(a)] - samples[list(b)]) ** 2, axis=1)
+        # Allow for rounding of the dot products during index generation.
+        require(changes.max() <= limit + .02,
+                f'{label} abrupt shortcut {jumps[changes.argmax()]}')
+    return len(jumps)
+
+
 def verify():
     index = json.loads((ATLAS / 'index.json').read_text(encoding='utf8'))
     looks = index['skins']
@@ -159,7 +279,9 @@ def verify():
     with Image.open(APP/'engine/clove_art/clove.png') as ref:
         require(originals['clove','stand'] == ref.convert('RGBA').tobytes(), 'Clove reference mismatch')
     verify_legwear(originals)
+    verify_transitions(looks, originals)
     count = frames = 0
+    releases = drawings = shortcuts = 0
     for skin, data in [*looks.items(), ('swaps', {'clips':swaps})]:
         for key, clip in data['clips'].items():
             filename = clip['file']
@@ -170,16 +292,24 @@ def verify():
             require(0 <= clip['thumb'] < n, filename)
             with Image.open(ATLAS / filename) as im:
                 require(im.size == (cols*size, ((cells+cols-1)//cols)*size), filename)
+                if clip['kind'] in ('pose', 'action'):
+                    shortcuts += verify_release(clip, cells, im)
+                    releases += 1
+                    drawings += cells
                 for i, direction, name in [(0,'from','source'),(n-1,'to','target')]:
                     x,y = (i%cols)*size,(i//cols)*size
                     frame = im.crop((x,y,x+size,y+size)).convert('RGBA')
                     pose = (clip.get(name,skin),clip[direction])
                     require(frame.tobytes() == originals[pose], filename+' / '+direction)
+                    j = 1 if i == 0 else n - 2
+                    x, y = (j % cols) * size, (j // cols) * size
+                    verify_contact(frame, im.crop((x,y,x+size,y+size)).convert('RGBA'), filename, direction)
             if hold:
                 for row in hold['tracks']:
                     require(len(row)>=n and min(row)>=0 and max(row)<cells, filename+' / hold')
             count += 1
             frames += n
+    print(f'OK: {releases} release tables, {drawings} cells, {shortcuts} shortcuts checked.')
     print(f'OK: {len(looks)} looks, {len(swaps)} swaps, {count} sheets, {frames} frames. Clove matches the source.')
 
 

@@ -313,7 +313,9 @@ def arm(t,j,root,el,hand,far,side):
 
 def profile(deg,b,phase=0,walk=0,dip=0,lift=0,spin=0,fold=0,mood='open',nod=0,headLead=0):
     # Common contact clock for web, Mac and Windows, at 48 Hz.
-    assert b==0 and headLead==0 and abs(deg)==90
+    # The torso can pass between headings. The face still lands exactly on
+    # a supplied front, profile or back drawing.
+    assert b==0 and abs(angle(deg+headLead)) in (0,90,180)
     deg=angle(deg)
     a=radians(deg);s=sin(a);c=cos(a)
     front=1-E(abs(deg),7,76)

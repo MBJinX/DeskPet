@@ -4,6 +4,7 @@ from pathlib import Path
 from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 from PIL import Image, features
+import release
 HERE=Path(__file__).resolve().parent
 FPS,SIZE=48,160
 BANK={'classic':('蓝发原版','stand',['standing','standfun','seated','sitfun','patclassic','move_classic','cards_classic','stunts_classic','showtime','tender_classic']),'chunky':('大头方块','seat',['chunky','bigfun','patbig','surprises','tender_chunky']),'elf':('圣诞精灵','stand',['elf','cards_elf','stunts_elf','festive','tender_elf'])}
@@ -76,8 +77,14 @@ def animate(fs,path):
 def generate(request):
     if request[2] in ('floorpack','pocket','souvenirs'):
         with importlib.import_module(request[2]).dressed(request[1]):
-            return generate_clip(request)
-    return generate_clip(request)
+            info=generate_clip(request)
+    else:
+        info=generate_clip(request)
+    # Also refresh routes for --skip builds that reuse older PNGs and stats.
+    clip=info['clip']
+    if clip['kind'] in ('action','pose'):
+        clip['releaseNext']=release.plan(request[0]/'atlas'/clip['file'],clip)
+    return info
 
 def generate_clip(request):
     root,skin,mod,k,clips,skip=request

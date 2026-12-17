@@ -90,7 +90,7 @@ namespace PixelJinx {
                 Find<Button>("Exit").Click+=delegate{pet.Close();};
                 Find<Button>("StopRide").Click+=delegate{
                     if(!pet.C.Flies||pet.costume!=null)return;
-                    var rest=pet.Rest;pet.todo.Clear();pet.taps=0;pet.Begin(new Step(rest));pet.Draw(0);Poll();
+                    pet.Play(pet.Rest);Poll();
                 };
                 for(int n=0;n<tabs.Length;n++){
                     int p=n;
@@ -122,7 +122,7 @@ namespace PixelJinx {
                 Toggle("Auto",opt.Auto,v=>opt.Auto=v,true);
                 Toggle("AutoPose",opt.AutoPose,v=>opt.AutoPose=v,true);
                 Toggle("AutoLook",opt.AutoLook,v=>opt.AutoLook=v);
-                Toggle("Visits",opt.Visits,v=>{opt.Visits=v;if(!v)pet.StopVisit();});
+                Toggle("Visits",opt.Visits,v=>{opt.Visits=v;if(!v)pet.StopVisit(true);});
                 Find<Button>("Invite").Click+=delegate{
                     int index=visitors.SelectedIndex;
                     string guest=index>0?visitorKeys[index-1]:"";

@@ -71,7 +71,7 @@ aside{padding:14px}.squares{gap:6px}.tile{font-size:12px;height:62px}.top{paddin
 @media(max-width:355px){.saves{gap:5px}.tile{font-size:11px}#prev,#next{display:none}.theme button{padding:5px}.stamp{display:none}}
 
 .top{padding-block:10px}
-#sprite,#shade{transition:opacity .16s}
+#shade{transition:opacity .16s}
 .hint{margin-top:14px}
 .filters,.pages{display:flex;align-items:center;gap:6px}
 .filters{margin-top:13px;justify-content:space-between}
@@ -364,7 +364,7 @@ header{display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:
 </defs></svg>
 <main>
 <header>
-<div class="brand"><img class="heart" alt="" src="@@HEART@@"><div><h1>桌边日常</h1><div class="eyebrow">JINX + CLOVE &nbsp; / &nbsp; VOL. 27</div></div></div>
+<div class="brand"><img class="heart" alt="" src="@@HEART@@"><div><h1>桌边日常</h1><div class="eyebrow">JINX + CLOVE &nbsp; / &nbsp; VOL. 27.1.2</div></div></div>
 <div id="looks">
 <div id="characters" role="group" aria-label="角色与造型"></div>
 <div class="switches"><button id="tour" title="每位表演一次，最后回到原来的角色与姿势" aria-pressed="false"><svg><use href="#play"/></svg><span>全员连看</span></button></div>
@@ -828,7 +828,7 @@ function left(dx,dy=height){
 function mark(){
  updateTray();deckButton();describeLife();
  const clip=clips[cur.id];
- const label=cur.rev?(cur.id==='sit-down'?'站起来':'换成'+clips[to()].label):clip.label;
+ const label=cur.rev?(to()==='stand'?'站起来':'换成'+clips[to()].label):clip.label;
  $('#current').textContent=visits.active?visits.title:cur.id==='@swap'?'切换到'+lookTitle(clip.target):label;
  for(let b of document.querySelectorAll('#directions button'))b.setAttribute('aria-pressed',(b.dataset.direction||b.dataset.sit)===goal);
  for(const btn of document.querySelectorAll('.tile')){
@@ -846,7 +846,7 @@ function mark(){
 }
 function start(node){
  if(cur?.id!==node.id){settle();showLights.hidden=true;wishesOn.length=0;wishCount=0;lastWish=-3000}
- cur=node;elapsed=0;frame=-1;let c=clips[cur.id];getImage(node.id);if(queue.length)getImage(queue[0].id);
+ closing=null;cur=node;elapsed=node.at||0;frame=-1;let c=clips[cur.id];getImage(node.id);if(queue.length)getImage(queue[0].id);
  rollTake();
  walk0=walk1=shift;depth0=depth1=height;
  let dx=c.travelX??(cur.id==='walk-left'?-72:cur.id==='walk-right'?72:0),dy=c.travelY||0;
@@ -861,7 +861,7 @@ function pause(on){paused=on;describeLife();$('#toggle use').setAttribute('href'
 function auto(on){
  autoplay=on;if(on)restLife();describeLife();$('#auto').setAttribute('aria-pressed',on);$('#auto span').textContent=on?'停止轮播':'自动轮播';
 }
-function request(id,fromAuto=false,once=false){
+function request(id,fromAuto=false,once=false,at=0){
  if(costume||!clips[id])return;
  const wakePose=!fromAuto&&quiet.interrupt();
  if(!fromAuto){
@@ -877,16 +877,11 @@ function request(id,fromAuto=false,once=false){
    selectedPose=clips[id].from;showList(id)
  }
  if(!fromAuto)auto(false);
- let pose=to(),c=clips[id];goal=id;returnPose=once?(wakePose||((c.direction||id==='ride')?selectedPose:pose)):null;pause(false);
- queue=[...route(pose,c.from),{id}];
- // Interrupting a sit/stand keeps the body on its current track, including reversals.
- if(clips[cur.id].kind==='transition'){
-   if(queue.length&&queue[0].id===cur.id&&queue[0].rev!==cur.rev){
-     const prev=cur;cur=queue.shift();elapsed=Math.max(0,clips[prev.id].frames-1-elapsed);frame=-1;
-   }
-   mark();getImage(queue[0]?.id||cur.id);return;
+ goal=id;returnPose=once?(wakePose||returnPose||selectedPose):null;pause(false);
+ if(!fromAuto&&id===cur.id&&!closing&&elapsed<totalFrames()&&!at){
+   queue=[];mark();return;
  }
- start(queue.shift());
+ joinMotion({id,at});
 }
 function draw(){
  const clip=clips[cur.id],im=getImage(cur.id);
@@ -894,7 +889,8 @@ function draw(){
  if(stage.dataset.waiting)delete stage.dataset.waiting;errorPanel.hidden=true;
  const length=totalFrames();
  let f=Math.max(0,Math.min(length-1,Math.floor(elapsed)));
- if(f===frame)return;
+ if(f===frame&&!closing?.changed)return;
+ if(closing)closing.changed=false;
  frame=f;
  const i=atlasCell(f);
  ctx.clearRect(0,0,160,160);
@@ -913,12 +909,17 @@ function draw(){
  }
  const arc=clip.air?[0,0]:(clip.path?.[i]||[0,0]);
  const pan=lightPan(clip,i);
- const px=pan[0]+Math.max(-79-shift,Math.min(79-shift,arc[0]));
+ let px=pan[0]+Math.max(-79-shift,Math.min(79-shift,arc[0]));
  const headroom=Math.max(0,23+height);
  const peak=({'parachute':72,'jump-up':68,'jump-down':56,spring:50,skyhop:43}[cur.id]||Math.abs(arc[1])||1);
  const room=Math.min(1,headroom/peak);
- const py=pan[1]+(arc[1]<0?Math.round(Math.max(-headroom,arc[1]*room)):Math.min(22-height,arc[1]));
- const z=1-.115*Math.min(1,Math.max(0,-arc[1]/peak))*(1-room);
+ let py=pan[1]+(arc[1]<0?Math.round(Math.max(-headroom,arc[1]*room)):Math.min(22-height,arc[1]));
+ let z=1-.115*Math.min(1,Math.max(0,-arc[1]/peak))*(1-room);
+ if(closing?.projection){
+   const u=1-smoothUnit(closing.spent/closing.duration),p=closing.projection;
+   px=Math.round(p[0]*u);py=Math.round(p[1]*u);z=1+(p[2]-1)*u;
+ }
+ projection=[px,py,z];
  canvas.style.transform='translate('+px*100/160+'%,'+py*100/160+'%) scale('+z+')';
  updateSpace();paintSeat();
  $('#shade').style.transform='translate('+px*100/80+'%,'+pan[1]*100/7.7+'%) scaleX('+(1+(py-pan[1])*.009)+')';
@@ -929,14 +930,14 @@ let previous=performance.now();
 function tick(t){
  let dt=Math.max(0,Math.min(90,t-previous));previous=t;
  const clip=clips[cur.id];
- if(!paused&&!document.hidden&&getImage(cur.id).naturalWidth){
-   const rush=costume&&clip.kind==='action'?Math.max(1,costume.speed):1;
-   elapsed+=dt*DATA.fps*rate*rush/1000;
+ const waitingForGuest=visits.active&&!queue.length&&cur.id===selectedPose;
+ if(!paused&&!document.hidden&&!waitingForGuest&&!quiet.looking&&getImage(cur.id).naturalWidth){
+   advanceFrame(dt*DATA.fps*rate/1000);
    if(elapsed>=totalFrames()){
       let extra=elapsed-totalFrames();
       if(drag&&cur.id==='lift'){elapsed=15+extra}
       else if(cur.id==='@swap'){finishCostume()}
-      else if(queue.length){start(queue.shift());elapsed=Math.min(extra,2)}
+      else if(queue.length){start(queue.shift());elapsed=(visits.active||quiet.focused)&&!queue.length?0:Math.min(extra,2)}
       else if(tour&&!drag){advanceTour()}
       else if(reel&&!drag){nextReel()}
       else if(returnPose&&!drag){if(moving())left(walk1,depth1);let back=returnPose;returnPose=null;request(back,true);elapsed=extra}
@@ -966,7 +967,7 @@ function button(id,kind){
  el.onclick=()=>request(id,false,!!c.direction);$(kind==='pose'?'#poses':'#actions').append(el)
 }
 function choose(k,carry=false){
- visits.stop();cur=null;free.poses=[];free.recent=[];free.dealt=[];edgePin=!!(carry&&edgePin&&k!=='chunky');restLife(carry?11000:4500);if(drag?.timer)clearTimeout(drag.timer);name=k;skin=DATA.skins[k];mode='pose';selectedPose=skin.home;page=0;clips=skin.clips;
+ visits.stop();cur=null;free.poses=[];free.recent=[];free.dealt=[];edgePin=!!(carry&&edgePin&&DATA.skins[k].clips.ledge);restLife(carry?11000:4500);if(drag?.timer)clearTimeout(drag.timer);name=k;skin=DATA.skins[k];mode='pose';selectedPose=skin.home;page=0;clips=skin.clips;
  stage.dataset.look=name;
  const [,active,tint,accent]=palette(k);
  for(const [key,val] of Object.entries({active,tint,accent}))document.documentElement.style.setProperty('--'+key,val);
@@ -1038,18 +1039,9 @@ function changeCostume(k,byTour=false){
  Object.defineProperty(clips,'@swap',{value:DATA.swaps[name+'-'+k],enumerable:false,configurable:true});
  for(const b of document.querySelectorAll('[data-skin].look'))b.toggleAttribute('data-target',b.dataset.skin===k);
  visits.stop();auto(false);clearTimeout(clickTimer);clicks=0;
- // Skip unused breathing time when the user explicitly requests a costume.
- if(take&&takeIndex>0){
-   const extra=take.length-clips[cur.id].frames,cut=clips[cur.id].linger.cut;
-   elapsed=Math.max(0,Math.min(elapsed,Math.max(cut,elapsed-extra)));
-   takeIndex=0;take=clips[cur.id].linger.tracks[0];$('#seek').max=take.length-1;
-   $('#holdTime').hidden=true;frame=Math.floor(elapsed)
- }
- costume={target:k,restore:selectedPose,speed:Math.min(5,Math.max(1,(totalFrames()-frame)/19))};
+ costume={target:k,restore:selectedPose};
  returnPose=null;goal='@swap';pause(false);busy(true);getImage('@swap');
- queue=[...route(to(),skin.home),{id:'@swap'}];
- if(byTour||clips[cur.id].kind==='pose'||frame<0||frame>=totalFrames()-2)start(queue.shift());
- else mark()
+ joinMotion({id:'@swap'});
 }
 function finishCostume(){
  let {target,restore}=costume;costume=null;busy(false);choose(target,true);
@@ -1061,12 +1053,16 @@ for(let el of document.querySelectorAll('.theme [data-mode]')){
  el.onclick=()=>{let m=el.dataset.mode;stage.dataset.scene=m;if(BG[m])$('#sky').src=BG[m];updateTray();updateSpace();paintSeat();describeLife();
   for(let e of el.parentNode.querySelectorAll('[data-mode]'))e.setAttribute('aria-pressed',String(e===el))}
 }
-function toggle(){if(paused&&frame===totalFrames()-1)restartTake();pause(!paused)}
+function toggle(){
+ const continuing=queue.length||returnPose||costume||tour||reel||autoplay||free.active||free.wanted||free.stop;
+ if(paused&&!continuing&&frame===totalFrames()-1)restartTake();
+ pause(!paused)
+}
 $('#toggle').onclick=toggle;
 $('#replayButton').onclick=()=>{if(visits.active)return visits.replay();restartTake();pause(false);draw()};
-$('#seek').oninput=e=>{pause(true);elapsed=Number(e.target.value);draw()};
+$('#seek').oninput=e=>{pause(true);closing=null;frame=-1;elapsed=Number(e.target.value);draw()};
 $('#speed').onchange=e=>rate=Number(e.target.value);
-function step(n){visits.stop();pause(true);elapsed=(Math.max(0,frame)+n+totalFrames())%totalFrames();draw()}
+function step(n){visits.stop();pause(true);closing=null;elapsed=(Math.max(0,frame)+n+totalFrames())%totalFrames();draw()}
 $('#prev').onclick=()=>step(-1);$('#next').onclick=()=>step(1);
 $('#auto').onclick=()=>{stopTour();stopReel();visits.stop();auto(!autoplay);if(autoplay){autoIndex=0;advance()}};
 function save(url,file){const a=document.createElement('a');a.download=file;a.href=url;document.body.append(a);a.click();a.remove()}
@@ -1074,7 +1070,11 @@ $('#saveFrame').onclick=async()=>{
  const id=cur;
  if(frame<0){try{await getImage(cur.id).decode()}catch{errorPanel.hidden=false;return}}
  if(cur!==id)return;draw();
- if(frame>=0)save(canvas.toDataURL('image/png'),skin.label+'_'+$('#current').textContent+'_'+(frame+1)+'.png')
+ if(frame<0)return;
+ const raw=document.createElement('canvas'),clip=clips[cur.id],i=atlasCell(frame);
+ raw.width=raw.height=160;
+ raw.getContext('2d').drawImage(getImage(cur.id),i%clip.cols*160,Math.floor(i/clip.cols)*160,160,160,0,0,160,160);
+ save(raw.toDataURL('image/png'),skin.label+'_'+$('#current').textContent+'_'+(frame+1)+'.png')
 };
 $('#saveClip').onclick=async e=>{
  const key=assetKey(goal),asset=ASSETS[key], raw=e.shiftKey;
@@ -1117,7 +1117,8 @@ canvas.addEventListener('pointerdown',e=>{
  touchPet(e,q)
 });
 function touchPet(e,q){
- const wakePose=quiet.wake();
+ visits.cancelReturn();
+ const wakePose=quiet.interrupt();
  stopTour();stopReel();restLife();canvas.setPointerCapture(e.pointerId);clearTimeout(clickTimer);
  drag={id:e.pointerId,origin:e.clientX,y:e.clientY,shift,baseY:height,point:q,moved:false,wakePose,base:wakePose||to()};
  drag.timer=setTimeout(()=>{if(drag&&!drag.moved){drag.long=true;clicks=0;feed();if(wakePose)returnPose=wakePose}},550);
@@ -1188,6 +1189,7 @@ canvas.addEventListener('keydown',e=>{if(e.key==='Enter')request(pat(),false,tru
 @@WISHES@@
 @@FLIGHT@@
 @@LINGER@@
+@@SWITCHES@@
 @@DAILY@@
 @@VISITS@@
 @@QUIET@@

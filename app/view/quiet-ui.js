@@ -3,7 +3,7 @@
 const quiet=(function(atlases){
   const clock=createQuietClock(),sheets=new Map();
   const layer=$('#glance'),brush=layer.getContext('2d');
-  let lastCell=-1,sleep=null;
+  let lastCell=-1,sleep=null,settling=false;
   function sheet(look,pose){
     const key=look+'-'+pose;
     if(!sheets.has(key)){
@@ -40,7 +40,7 @@ const quiet=(function(atlases){
       frame>=0&&clips[cur.id].kind==='pose';
   }
   function touch(){
-    clock.touch();clear();
+    settling=false;clock.touch();clear();
   }
   function finishNap(){
     const pose=sleep;
@@ -64,7 +64,19 @@ const quiet=(function(atlases){
     if(sleep&&cur.id===sleep&&!queue.length&&!returnPose)finishNap();
     const running=available(),ready=running&&idle();
     if(ready)sheet(name,cur.id);
+    // A glance replaces the sprite, never dissolves into a moving idle.
+    // Wait for its contact cel before starting the 1.4 second timer.
+    if(settling){
+      if(running&&queue.length)return;
+      settling=false;
+      if(ready&&clock.look){render(clock.look);return}
+    }
+    const previous=clock.look;
     const action=clock.tick(dt,running,ready);
+    if(clock.look&&!previous){
+      joinMotion({id:cur.id});
+      if(queue.length){settling=true;return}
+    }
     if(clock.look)render(clock.look);else clear();
     if(action==='nap'){
       const id=napClip(name,cur.id);
@@ -84,7 +96,7 @@ const quiet=(function(atlases){
   },{passive:true});
   stage.addEventListener('pointerleave',clock.leave);
   document.addEventListener('visibilitychange',()=>{
-    if(document.hidden){clock.cancelLook();clock.leave();clear();}
+    if(document.hidden){settling=false;clock.cancelLook();clock.leave();clear();}
   });
   for(const button of document.querySelectorAll('#newBeat,#auto,#reel,#tour,#home')){
     button.addEventListener('click',wake,true);
@@ -92,5 +104,6 @@ const quiet=(function(atlases){
   for(const event of ['pointerdown','keydown','input']){
     document.addEventListener(event,touch,{capture:true,passive:true});
   }
-  return {tick,wake,interrupt,sheet,get focused(){return clock.focused},get napping(){return !!sleep}};
+  return {tick,wake,interrupt,sheet,get focused(){return clock.focused},
+          get looking(){return !!clock.look&&!settling},get napping(){return !!sleep}};
 })(@@GLANCES@@);

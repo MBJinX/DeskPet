@@ -25,7 +25,41 @@ struct Clip: Decodable {
         let tracks: [[Int]]
     }
     let linger: Hold?
+    let releaseNext: [Int]?
     var cellCount: Int { linger?.cells ?? frames }
+    // Every nonterminal cel must reach a joint. Mark a traversal in
+    // progress so malformed cycles are rejected in linear time at load.
+    var validRelease: Bool {
+        guard let route = releaseNext else { return true }
+        guard route.count == cellCount, route[0] == 0, route[frames-1] == frames-1,
+              route.allSatisfy({ route.indices.contains($0) }) else { return false }
+        var seen = [UInt8](repeating: 0, count: route.count)
+        seen[0] = 2
+        seen[frames-1] = 2
+        for start in route.indices where seen[start] == 0 {
+            var i = start
+            while seen[i] == 0 { seen[i] = 1; i = route[i] }
+            guard seen[i] == 2 else { return false }
+            i = start
+            while seen[i] == 1 { seen[i] = 2; i = route[i] }
+        }
+        return true
+    }
+
+    func releaseCels(from current: Int, take: [Int]?) -> [Int] {
+        if let route = releaseNext {
+            var row = [current], i = current
+            while route[i] != i { i = route[i]; row.append(i) }
+            return row
+        }
+        // Older atlases have only the original sequence. A long hold can
+        // include bonus cels beyond frames, so follow its exposure track.
+        if let take, let i = take.firstIndex(of: current) {
+            return i < take.count/2 ? Array(take[...i].reversed()) : Array(take[i...])
+        }
+        return current < frames/2 ? Array((0...current).reversed()) : Array(current..<frames)
+    }
+
     // The first leg always heads into the larger free area of this display.
     // Coordinate weights are in 1/10000 of the travel available to the panel.
     func landing(_ j: Int, from anchor: CGPoint, in area: CGRect, side: CGFloat) -> CGPoint {
@@ -174,8 +208,9 @@ struct Skin: Decodable {
         return gesture(pair[left ? 0 : 1], at: pose)
     }
     var canPerch: Bool {
-        clips["ledge"]?.kind == .pose &&
-        clips["on-edge"]?.kind == .transition && clips["on-edge"]?.from == home && clips["on-edge"]?.to == "ledge"
+        clips["ledge"]?.kind == .pose && clips.values.contains {
+            $0.kind == .transition && (($0.from == home && $0.to == "ledge") || ($0.from == "ledge" && $0.to == home))
+        }
     }
     var poses: [String] {
         let order = [home, "cross", "knees", "side"]
@@ -320,7 +355,7 @@ struct Index: Decodable {
                               $0.last == clip.frames - 1 && $0.allSatisfy { $0 >= 0 && $0 < h.cells } })
                     else { throw PetError("表情时长数据有误 " + key) }
                 }
-                guard clip.frames > 0, clip.cols > 0,
+                guard clip.frames > 0, clip.cols > 0, clip.validRelease,
                       skin.clips[clip.from]?.kind == .pose, skin.clips[clip.to]?.kind == .pose,
                       (clip.kind != .pose || (key == clip.from && key == clip.to)),
                       skin.route(from: skin.home, to: clip.from) != nil else {
@@ -357,6 +392,7 @@ struct Playback {
     private(set) var step: Step {
         didSet {
             take = nil
+            retiring = false
             if let h = clip.linger, let key = step.key.split(separator: "-").last {
                 let last = recentTakes[String(key)]
                 let choices = h.tracks.indices.filter { i in
@@ -373,6 +409,7 @@ struct Playback {
     var started: TimeInterval
     var dragging = false
     private(set) var playingAmbient = false
+    private(set) var retiring = false
     private var rate = 1.0
 
     init(_ skin: Skin, fps: Int, at now: TimeInterval, pose: String? = nil) {
@@ -382,6 +419,7 @@ struct Playback {
         started = now
     }
 
+    var atRest: Bool { clip.kind == .pose && !retiring }
     var changing: Bool { costume != nil }
     var spinning: Bool { step == .wardrobe }
     var clip: Clip { spinning ? costume!.effect : skin.clips[step.key]! }
@@ -393,69 +431,104 @@ struct Playback {
     var settlingPose: String { step.reversed ? clip.from : clip.to }
     var rest: String { changing ? skin.home : next.last?.key ?? settlingPose }
     var duration: TimeInterval { Double(take?.count ?? clip.frames) / (fps * rate) }
-    // A direct instruction can end the extra breathing interval early.
-    // Preserve the entrance/exit index if already outside that interval.
-    private mutating func shortenHold(at now: TimeInterval) {
-        guard let h = clip.linger, let row = take else { return }
-        let f = max(0,(now - started)*fps*rate)
-        let rest = Double(row.count - clip.frames)
-        let mapped = min(f,max(Double(h.cut),f - rest))
-        take = nil
-        rate = max(1,min(5,(Double(clip.frames)-mapped)/24))
-        started = now - mapped / (fps * rate)
-    }
     var travel: CGPoint { clip.travel(step.key) }
 
-    mutating func startAmbient(_ goal: String, at now: TimeInterval) {
-        guard !dragging, !changing, clip.kind == .pose, goal != step.key,
-              let plan = skin.plan(from: step.key, goal: goal, returnTo: step.key),
-              plan.count > 1 else { return }
-        playingAmbient = true
-        next = plan
-        step = next.removeFirst()
-        started = now
-        rate = 1
-    }
-
-    // Stop an idle action on input. An unfinished posture change
-    // keeps its current drawing and finishes quickly before the new cue.
-    mutating func interruptAmbient(at now: TimeInterval) {
-        guard playingAmbient else { return }
-        let origin = rest
+    // Retarget the part already on screen before planning the rest. During
+    // a turn, retrace the very same cels if the starting end is wanted or
+    // is closer to a third pose. A repeated request never restarts a tail.
+    private mutating func approach(_ pose: String, at now: TimeInterval, displayed: Int?) {
         playingAmbient = false
-        next.removeAll()
-        if clip.kind == .transition {
-            let elapsed = max(0, now - started) * rate
-            rate = max(1, (Double(clip.frames) / fps - elapsed) / 0.19)
-            started = now - elapsed / rate
-        } else {
-            step = Step(key: settlingPose)
+        guard !dragging, !retiring else { return }
+        let c = clip, n = c.frames
+        let current = displayed.flatMap { (0..<c.cellCount).contains($0) ? $0 : nil }
+            ?? (atRest ? 0 : frame(at: now))
+        if c.kind == .transition {
+            let origin = step.reversed ? c.to : c.from
+            let travelled = step.reversed ? n-1-current : current
+            guard pose == origin || (pose != settlingPose && travelled*2 < n-1) else { return }
+            step = Step(key: step.key, reversed: !step.reversed)
+            started = now - (Double(n-1-travelled) + 0.001)/fps
+            return
+        }
+        guard c.from == c.to else { return }
+        if current == 0 || current == n-1 {
+            step = Step(key: c.from)
             started = now
             rate = 1
+            return
         }
-        request(origin, at: now)
+        let row = c.releaseCels(from: current, take: take)
+        take = row
+        retiring = true
+        started = now
+        let target = c.air != nil ? 1.05 : c.path != nil ? 0.80 : 0.60
+        rate = min(1.5, max(1, Double(row.count)/(fps*target)))
+    }
+
+    // Glances and visits take over the resting pose at a neutral joint.
+    mutating func settlePose(at now: TimeInterval, displayed: Int) -> Bool {
+        guard atRest else { return false }
+        approach(step.key, at: now, displayed: displayed)
+        if retiring { next = [step] }
+        return retiring
+    }
+
+    mutating func startAmbient(_ goal: String, at now: TimeInterval, displayed: Int? = nil) {
+        guard !dragging, !changing, atRest, goal != step.key,
+              let plan = skin.plan(from: step.key, goal: goal, returnTo: step.key),
+              plan.count > 1 else { return }
+        approach(step.key, at: now, displayed: displayed)
+        playingAmbient = true
+        next = plan
+        if atRest { step = next.removeFirst(); started = now }
+    }
+
+    mutating func interruptAmbient(at now: TimeInterval, displayed: Int? = nil) {
+        guard playingAmbient else { return }
+        request(rest, at: now, displayed: displayed)
+    }
+
+    // The guest timeline owns its own clock. On manual interruption use
+    // its visible host frame, not the hidden resting frame underneath.
+    mutating func leaveVisit(_ visible: Step, frame: Int, at now: TimeInterval) {
+        guard atRest, let current = skin.clips[visible.key],
+              current.kind != .pose, (1..<current.frames).contains(frame) else { return }
+        let origin = rest
+        step = visible
+        take = nil
+        rate = 1
+        started = now - (Double(visible.reversed ? current.frames-1-frame : frame)+0.001)/fps
+        request(origin, at: now, displayed: frame)
     }
 
     // Complete the active gesture before returning to the original home pose.
     // The next skin is not installed until the last exchange frame has played.
-    mutating func change(_ effect: Clip, to target: Skin, at now: TimeInterval) {
+    mutating func change(_ effect: Clip, to target: Skin, at now: TimeInterval, displayed: Int? = nil) {
         guard !changing, !dragging, let id = effect.target,
-              effect.from == skin.home, effect.to == target.home,
-              let out = skin.route(from: settlingPose, to: skin.home) else { return }
+              effect.from == skin.home, effect.to == target.home else { return }
         let desired = target.clips[rest]?.kind == .pose ? rest : target.home
-        guard let back = target.route(from: target.home, to: desired) else { return }
-        shortenHold(at: now)
+        approach(skin.home, at: now, displayed: displayed)
+        guard let out = skin.route(from: settlingPose, to: skin.home),
+              let back = target.route(from: target.home, to: desired) else { return }
         costume = Costume(target: id, skin: target, effect: effect)
         next = out + [.wardrobe] + back + [Step(key: desired)]
-        if clip.kind == .pose { step = next.removeFirst(); started = now }
+        if atRest { step = next.removeFirst(); started = now }
     }
 
-    mutating func request(_ id: String, at now: TimeInterval, returnTo: String? = nil) {
-        guard !changing, let plan = skin.plan(from: settlingPose, goal: id, returnTo: returnTo) else { return }
-        shortenHold(at: now)
+    mutating func request(_ id: String, at now: TimeInterval, returnTo: String? = nil, displayed: Int? = nil) {
+        guard !changing, let goal = skin.clips[id] else { return }
+        if id == step.key && !retiring && (goal.kind == .pose || now-started < 0.3) {
+            playingAmbient = false
+            if goal.kind == .action, let destination = skin.plan(from: settlingPose, goal: returnTo ?? goal.to) {
+                next = destination
+            }
+            return
+        }
+        approach(goal.from, at: now, displayed: displayed)
+        guard let plan = skin.plan(from: settlingPose, goal: id, returnTo: returnTo) else { return }
         next = plan
         // While a gesture is playing, replace the queue, never tear a turn in two.
-        if clip.kind == .pose {
+        if atRest {
             step = next.removeFirst()
             started = now
         }
@@ -477,7 +550,7 @@ struct Playback {
         return true
     }
     mutating func advance(at now: TimeInterval) -> Bool {
-        guard clip.kind != .pose, !dragging, now >= started + duration, !next.isEmpty else { return false }
+        guard !atRest, !dragging, now >= started + duration, !next.isEmpty else { return false }
         started += duration
         rate = 1
         if spinning { skin = costume!.skin }
@@ -493,14 +566,6 @@ struct Playback {
         if let row = take { return row[min(tick,row.count - 1)] }
         let cell = clip.kind == .pose ? tick % n : min(tick, n - 1)
         return step.reversed ? n - 1 - cell : cell
-    }
-    mutating func release(at now: TimeInterval) {
-        let index = frame(at: now)
-        dragging = false
-        let n = clip.frames
-        let start = index < n / 8 ? n - 1 - index : index < n * 3 / 8 ? index + n / 2 : index
-        rate = max(1, Double(n - start) / (0.32 * fps))
-        started = now - (Double(start) + 0.01) / (fps * rate)
     }
     func walkProgress(at now: TimeInterval) -> Double {
         if now >= started + duration { return 1 }
@@ -617,6 +682,98 @@ final class Library {
     }
 }
 
+// Every edge is available in both directions. Retarget early, late and
+// while changing one's mind several times before the next clock tick.
+private func auditTurns(_ skin: Skin, fps: Int) throws -> Int {
+    let poses = skin.poses
+    var total = 0
+    for from in poses {
+        for to in poses where from != to {
+            guard let route = skin.route(from: from, to: to), route.count == 1 else {
+                throw PetError("缺少直接转场 \(from) → \(to)")
+            }
+            for position in [0.15, 0.80] {
+                var start = Playback(skin, fps: fps, at: 0, pose: from)
+                start.request(to, at: 0)
+                let t = position * start.duration
+                let cel = start.frame(at: t)
+                for goal in poses {
+                    var p = start
+                    for command in [from, to, from, goal] {
+                        p.request(command, at: t)
+                        guard p.frame(at: t) == cel && p.step.key == start.step.key else {
+                            throw PetError("重复改向丢帧 \(from) → \(to) → \(command)")
+                        }
+                    }
+                    let near = goal == from || goal == to ? goal : (position < 0.5 ? from : to)
+                    guard p.settlingPose == near, p.next.count == (goal == near ? 1 : 2) else {
+                        throw PetError("转场绕路 \(from) → \(to) → \(goal)")
+                    }
+                    while p.advance(at: 100) {}
+                    guard p.step.key == goal && p.next.isEmpty else { throw PetError("转场未到达 " + goal) }
+                    total += 1
+                }
+            }
+        }
+    }
+    return total
+}
+
+// Early, mid-gesture and late interruptions must start with the visible
+// atlas cell, even when input arrives between two animation ticks.
+private func auditRetargets(_ skin: Skin, fps: Int, id: String, commands: [String]) throws -> Int {
+    let clip = skin.clips[id]!
+    guard clip.kind != .transition else { return 0 }
+    var source = Playback(skin, fps: fps, at: 0, pose: clip.from)
+    source.request(id, at: 0)
+    func interrupted(_ t: Double) throws -> Playback {
+        var p = source
+        let visible = source.frame(at: t-1.2/source.fps)
+        if clip.kind == .pose { _ = p.settlePose(at: t, displayed: visible) }
+        else { p.request(clip.to, at: t, displayed: visible) }
+        guard p.retiring, !p.atRest, let row = p.take, row.first == visible,
+              row.last == 0 || row.last == clip.frames-1, p.duration < 2.9,
+              Double(row.count)/p.duration <= Double(fps)*1.501 else {
+            throw PetError("动作收尾丢帧或时间不符 " + id)
+        }
+        for (i, cell) in row.enumerated() {
+            let tick = t + (Double(i)+0.1)*p.duration/Double(row.count)
+            guard p.frame(at: tick) == cell,
+                  i == 0 || clip.releaseNext == nil || clip.releaseNext?[row[i-1]] == cell else {
+                throw PetError("动作收尾偏离图集 " + id)
+            }
+        }
+        return p
+    }
+    let early = try interrupted(12.3/source.fps)
+    if clip.air != nil && early.duration > 0.3 { throw PetError("巡游起步未就近收尾 " + id) }
+    _ = try interrupted(source.duration-0.1)
+    let t = source.duration*0.5
+    let p = try interrupted(t)
+    let deadline = p.started + p.duration
+    for goal in commands {
+        guard let target = skin.clips[goal] else { continue }
+        var next = p
+        next.request(goal, at: t + 0.01)
+        guard next.step.key == id, next.started+next.duration == deadline,
+              next.next.count <= 3 && next.next.last?.key == target.to else {
+            throw PetError("连点改变收尾时间 \(id) → \(goal)")
+        }
+        var seen = next.step.key == goal, origin = clip.to
+        while next.advance(at: 100) {
+            let c = next.clip
+            guard (next.step.reversed ? c.to : c.from) == origin,
+                  c.kind != .action || next.step.key == goal else { throw PetError("插入多余动作 \(id) → \(goal)") }
+            seen = seen || next.step.key == goal
+            origin = next.settlingPose
+        }
+        guard seen, next.step.key == target.to, next.next.isEmpty else {
+            throw PetError("切换错误 \(id) → \(goal)")
+        }
+    }
+    return commands.count
+}
+
 private func auditStories(_ skin: Skin, fps: Int) throws -> Int {
     var count = 0
     for pose in skin.poses where skin.choices(.ambient, at: pose).count >= 2 {
@@ -690,6 +847,9 @@ func audit(_ library: Library) throws {
     print("Roster OK  \(looks.joined(separator: " → "))  \(pairs.count) exchanges")
     for key in looks {
         let skin = index.skins[key]!
+        let turns = try auditTurns(skin, fps: index.fps)
+        let commands = skin.clips.keys.filter { skin.clips[$0]?.kind != .transition }
+        var retargets = 0
         try auditActivity(skin, key: key)
         let stories = try auditStories(skin, fps: index.fps)
         print("Idle OK  \(key)  \(stories) sequences")
@@ -699,6 +859,7 @@ func audit(_ library: Library) throws {
         for (id, clip) in skin.clips {
             try autoreleasepool {
                 let sheet = try library.open(clip)
+                retargets += try auditRetargets(skin, fps: index.fps, id: id, commands: commands)
                 for i in 0..<clip.cellCount { try sheet.verify(i, file: clip.file) }
                 if let hold = clip.linger {
                     var p = Playback(skin, fps:index.fps, at:0, pose:clip.from)
@@ -722,7 +883,7 @@ func audit(_ library: Library) throws {
                         var cancel=p
                         let t=Double(hold.cut+2)/p.fps
                         cancel.request(clip.to,at:t)
-                        guard cancel.advance(at:t+1.2),cancel.step.key==clip.to else { throw PetError("未能及时打断停留") }
+                        guard cancel.duration < 2.9, cancel.advance(at:t+cancel.duration+0.01),cancel.step.key==clip.to else { throw PetError("未能及时打断停留") }
                         guard !p.advance(at:p.duration-0.001), p.advance(at:p.duration+0.001),
                               p.step.key==clip.to,p.take==nil else {throw PetError("停留未回位 " + id)}
                     }
@@ -770,6 +931,7 @@ func audit(_ library: Library) throws {
                 }
             }
         }
+        print("Switch OK  \(key)  \(turns) turns, \(retargets) mid-action requests")
         for origin in skin.poses {
             let ids = skin.sections(at: origin).flatMap { $0.ids }
             guard ids.sorted() == skin.actions(at: origin).sorted() else { throw PetError("菜单缺少动作  \(origin)") }

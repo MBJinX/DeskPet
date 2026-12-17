@@ -132,10 +132,28 @@ class Rig(Standing):
             put(im,self.layers['arm'+'LR'[j]],ox,oy)
             pt=self.palms[j]
         else:
-            import arms
             e=rot(el,sh,a)
-            arms.sleeve(im,j,*[(x+ox,y+oy) for x,y in (sh,e,pt)])
+            self.moving_sleeve(im,j,(e[0]+ox,e[1]+oy),(pt[0]+ox,pt[1]+oy),ox,oy)
         return round(pt[0])+ox,round(pt[1])+oy
+
+    def moving_sleeve(self,im,j,elbow,palm,ox,oy):
+        """Open the master sleeve from cuff to shoulder as the wrist lifts."""
+        import arms
+        sh = arms.shift(self.shoulders[j],ox,oy)
+        rest = arms.shift(self.palms[j],ox,oy)
+        elbow0 = arms.shift(self.elbows[j],ox,oy)
+        reach = max(math.dist(palm,rest),math.dist(elbow,elbow0))
+        if reach>=7:
+            arms.sleeve(im,j,sh,elbow,palm)
+            return
+        # Keep the original ink on the portion that hasn't rotated yet.
+        limit = round(oy+119-40*ease(reach,0,7))
+        plate = self.layers['arm'+'LR'[j]]
+        put(im,plate.crop((0,0,160,limit-oy)),ox,oy)
+        if reach>.2:
+            moving = blank()
+            arms.sleeve(moving,j,sh,elbow,palm)
+            put(im,moving.crop((0,limit,160,160)),0,limit)
 
     def render(self,key,t):
         # t is in seconds. Ease to the original still before returning control.
@@ -298,10 +316,9 @@ class Rig(Standing):
         put(im,torso,hx,80+ch)
         put(im,self.faces[face],dx,dy)
         if arm_path:
-            import arms
             palms=[]
             for j,(el,pt) in enumerate(arm_path):
-                arms.sleeve(im,j,arms.shift(self.shoulders[j],hx,ch),el,pt)
+                self.moving_sleeve(im,j,el,pt,hx,ch)
                 palms.append(pt)
         else:
             palms=[self.arm(im,j,a,b,hx,ch) for j,(a,b) in enumerate(hands)]

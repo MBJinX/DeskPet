@@ -297,7 +297,7 @@ def legs(im,c,k,lift,spread,side=0,ledge=0,kick=0):
     if max(c,k,spread,side,ledge)<.025:
         rect(d,31,64,2,4,K)
         stamp(im,SEATLOW)
-        return
+        return ()
     hips=[(36,65),(46,65)]
     # The hip stays connected behind both moving knees.
     segment(d,[(36.5,64.5),(46.5,64.5)],3.35,K if c<.24 else TROU)
@@ -346,7 +346,7 @@ def legs(im,c,k,lift,spread,side=0,ledge=0,kick=0):
         for idx in (1,0):
             bx,by=boots[idx]
             boot(im,bx,by,1 if side else 1-2*idx,max(side,c))
-        return
+        return knees
     for idx in (1,0):
         j=2*idx-1
         bx,by=boots[idx]
@@ -359,6 +359,7 @@ def legs(im,c,k,lift,spread,side=0,ledge=0,kick=0):
             boot(im,bx,by,-j,c)
     if c>=.53:
         boot(im,*boots[1],-1,c)
+    return knees
 
 
 # The thumb curls inward. The ochre lower edge separates the fingers from
@@ -467,7 +468,9 @@ def pose(im,face='open',hx=0,hy=0,t=0,energy=0,c=0,k=0,lift=0,spread=0,
     segment(d,[(41.5+offx,48+offy),(41.5,62)],7.7,K)
     segment(d,[(41.5+offx,50+offy),(41.5,61)],5.8,SHADE)
     stamp(im,TORSO,offx,offy)
-    legs(im,c,k,lift,spread,side,ledge,kick)
+    trousers=sheet() if k else im
+    knees=legs(trousers,c,k,lift,spread,side,ledge,kick)
+    if k:stamp(im,trousers)
     roots=[(36.5+offx,51+offy),(50+offx-k,51+offy)]
     # Visible overlap under the hairline makes the neckline continuous.
     segment(d,[(33+offx,48+offy),(50+offx,48+offy)],2.6,K)
@@ -492,19 +495,13 @@ def pose(im,face='open',hx=0,hy=0,t=0,energy=0,c=0,k=0,lift=0,spread=0,
         joints.append((elbow,hand,j,g))
         upper_arm(im,start,elbow,j)
     stamp(im,face if isinstance(face,Image.Image) else head(face),hx,hy)
-    if k>.34:
-        # The tops of the knees come forward behind the wrapping forearms.
-        knee_mask=sheet()
-        legs(knee_mask,0,k,lift,spread)
-        for j in (-1,1):
-            x=(36 if j<0 else 46)+j*(.5+spread*2+.3*k)
-            y=64-10.5*k-1.2*lift
-            xx=round(2*x)-11
-            yy=round(2*y)-11
-            extent=round(20*ease(k,.34,.93))
-            if extent:
-                a=knee_mask.crop((xx,yy,xx+22,yy+extent))
-                im.paste(a,(xx,yy),a)
+    if k:
+        # Each knee passes in front of the upper arm and behind the forearm.
+        # Keep its full cap attached to the same joint through every turn.
+        for x,y in knees:
+            xx,yy=q((x,y))
+            cap=trousers.crop((xx-11,yy-11,xx+11,yy+9))
+            im.paste(cap,(xx-11,yy-11),cap)
     for idx,joint in enumerate(joints):
         forearm(im,*joint,shoulder=roots[idx] if k<.45 else None)
     if prop is not None:prop(im)

@@ -46,11 +46,25 @@ python3.11 -m venv .venv
 | Clove 外形和表情 | [原画](../app/engine/clove_art/clove.png)、[分层](../app/engine/cloveplates.py)、[五官](../app/engine/cloveface.py)、[四肢](../app/engine/clovebody.py)。原画是 160 × 160 索引色 PNG，保留颜色顺序、透明索引和 Prompt 元数据。 |
 | Clove 动作 | [时间轴](../app/engine/clove.py)、[日常](../app/engine/cloveplay.py)、[行走](../app/engine/clovewalk.py)、[蝴蝶特效](../app/engine/clovemagic.py)。 |
 | 待机、换装 | [affection.py](../app/engine/affection.py)、[linger.py](../app/engine/linger.py)、[dress.py](../app/engine/dress.py)、[motion.py](../app/engine/motion.py)。 |
-| 网页互动 | [player.html](../app/view/player.html) 是模板。[daily.js](../app/view/daily.js)、[flight.js](../app/view/flight.js)、[linger.js](../app/view/linger.js) 分别处理自由活动、巡游和停留时长。 |
+| 网页互动 | [player.html](../app/view/player.html) 是模板。[switches.js](../app/view/switches.js) 处理打断、折返和收尾。[daily.js](../app/view/daily.js)、[flight.js](../app/view/flight.js)、[linger.js](../app/view/linger.js) 分别处理自由活动、巡游和停留时长。 |
 | Windows | [Daily.cs](../app/windows/Daily.cs) 处理播放和两组独立计时器，Route.cs 定义姿势切换、动作分类与筛选，Desktop.cs 保存偏好。Library.xaml 与 Library.cs 负责面板，Check.cs 包含站坐与收藏回归测试。 |
 | Mac | [Pet.swift](../app/mac/Pet.swift) 处理桌面窗口、播放和拖动，[Atlas.swift](../app/mac/Atlas.swift) 处理动作衔接。[Activity.swift](../app/mac/Activity.swift) 定义分类、偏好和独立的动作与姿势计时器，[ActionPanel.swift](../app/mac/ActionPanel.swift) 实现 SwiftUI 动作面板。新增造型时同步检查两端的菜单顺序、点击区域和动作清单。 |
 
 `app/atlas/index.json` 中，`skins` 的每个角色有默认姿势 `home` 和动作表 `clips`。图集按 `cols` 从左至右、从上至下排列，每格 160 × 160。前 `frames` 格是基本时间轴，原速 48 帧每秒。过渡动作可以反向读，换装按照 `swaps` 的出发和目标方向正放。随机停留用 `linger.tracks` 的格号，离开托腮时可用 `smileLink` 接入微笑。网页里的跨屏巡游由播放器解释轨迹，单个透明动图只展示画框内的角色。
+
+## 验证动作切换
+
+每种造型的任意两个姿势共用一段可倒放的过渡。新增姿势时，需要补齐它与现有姿势之间的连接。卡片坐的支撑面按起点、终点和播放方向显示。
+
+[seated.py](../app/engine/seated.py) 用肩、肘、腕、胯、膝和脚踝控制地面坐姿。[stance.py](../app/engine/stance.py) 在屈膝初段把原画服饰固定到同一套关节上，鞋底保持刚性，手腕移开时露出正在运动的辫子。卡片坐使用 [perch.py](../app/engine/home/perch.py) 的双脚落地和屈膝轨迹。不要按纵坐标逐行覆盖静止图，倒放时会看到一条扫过全身的边界。
+
+动作和待机使用 [release.py](../app/engine/release.py) 生成的 `releaseNext` 收势。表按图集格号索引，包括随机停留的额外格。播放时从最后显示的格号开始，沿表走到第 0 格或第 `frames - 1` 格，再接入新动作。两个端点都与静息原画一致。每次只画一格，连续改选只替换目标。
+
+生成器比较缩小后的预乘 RGBA 图像，允许在相近的姿态间略过重复动作，并保留每条原始时间轴的正放和倒放路线。改过算法后可以用 `python app/engine/build.py --skip` 为已有图集重算索引。改动原画后需要重新生成对应图集。
+
+- `python app/verify.py` 检查全部姿势对、两端是否有逐行替换静止画面的痕迹、过渡内的服装颜色变化、每个片段两端的原画和相邻帧。它还检查每个收势格号是否有效、最终能否到达静息原画。出现误差时可按报错中的文件和帧号查看图集。转身、道具和换装特效本身会大幅改变画面，普通动作的服装色差检查只针对开始和结束的接缝。
+- `node --test app/view/*.test.cjs` 检查打断、反向播放、窗沿和日常互动。
+- 安装 Playwright 和 Chrome 后，运行 `node app/view/switches.browser.cjs app/preview.html --all`，在离线页里逐套造型检查快速改选、动作打断、换装、打盹和来访。省略 `--all` 可先跑代表动作。
 
 ## 验证日常反应和朋友串门
 

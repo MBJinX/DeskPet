@@ -52,6 +52,14 @@ class Perch(Doll):
         self.elf=skin=='elf' or self.custom
         self.heads.update({k:v.crop((0,0,160,80)) for k,v in model.faces.items()})
         self.clothes=model.rows['dress' if self.elf else 'coat']
+        # The illustrated side view holds the prop across the lap. Separate
+        # its handle and front grip so the hands can raise it during the turn.
+        mask = Image.new('L',(160,160))
+        ImageDraw.Draw(mask).polygon([(72,103),(90,92),(117,92),(121,105),
+                                     (148,114),(148,149),(104,145),(96,131),
+                                     (87,122),(74,117)],fill=255)
+        self.handheld = blank()
+        self.handheld.paste(self.g1.core,(0,0),mask)
         # Preserve the original D1 leg artwork. Mask the old hands out of the
         # lap, keeping the source trouser pleats / fur hem and the lifted sole.
         self.lap=blank()
@@ -183,20 +191,95 @@ class Perch(Doll):
         return pic
     frame=seat
     def sit(self,i,n):
-        # Plant the supporting foot, gather the free foot, brace the
-        # hands on the edge and let the hips settle between them.
+        # One support foot stays down. The free knee leads, the toe rolls
+        # forward and the wrists take the weight before the pelvis lands.
         t=i/(n-1);w=E(t,.08,.73);lean=P(t,0,.56)
         sink=P(t,.42,.4);rise=P(t,.62,.34)
         touch=P(t,.26,.53)
         left=E(t,.155,.69)
-        feet=[(-2.7*left-.8*touch,-12.5*left-2.1*touch,1.4*left-2.2*touch),
-              (.7*w+.3*lean,-.8*w,1.4*w)]
-        points=[((82+s*(23+5.3*touch),111-4*touch),.96*w+.98*(1-w)*lean,'rest',1) for s in (-1,1)]
+        # Shift weight across the feet before the free heel lifts.
+        rock=P(t,.02,.36)
+        brace=.96*w+.98*(1-w)*lean
         face='closed' if .336<t<.52 else 'half' if .27<t<.565 else 'glee' if .585<t<.81 else 'open'
         dx=2.5*lean-1.2*sink
-        if t<.064:return self.model.render('stand',0)
-        return self.draw(face,(dx,4.2*lean+4*sink-1.5*rise),(dx*.76,2.5*lean+2*sink),1.6*lean,feet,points,
-                         -2.6*(1-w),.67*w,3.7*w+4.6*touch,[0,-.69*w],seated=(0,-1.8*sink+.8*rise) if t>=.54 else None)[0]
+        hx,ch,hy=map(round,(dx*.76,2.5*lean+2*sink,1.6*lean))
+        dx,dy=map(round,(dx,4.2*lean+4*sink-1.5*rise))
+        phase=-2.6*(1-w)
+        kick=-1.8*sink+.8*rise
+        m=self.model
+        pic=blank()
+        for j in range(2):
+            m.braid(pic,j,dx,dy,phase,.67*w,3.7*w+4.6*touch,(0,-.69*w)[j])
+
+        # Keep the ankle, sole and toe together. Only the stocking between
+        # knee and cuff foreshortens as the foot approaches the viewer.
+        top=(121 if self.elf else 117)+hy
+        start=123 if self.elf else 117
+        cut=133
+        fold=(E(t,.31,.61),E(t,.48,.79))
+        for j,side in enumerate('LR'):
+            leg=m.rows['leg'+side]
+            ankle=133 if j else 123
+            x=round((2*j-1)*(1.7*sin(-.38*j)+.32*kick))
+            lift=round((1-2*j)*(2.5*(1-cos(-.38*j))+kick))
+            fx=round(.7*w+.3*lean if j else -2.7*left-.8*touch)
+            fy=round(-.8*w if j else -12.5*left-2.1*touch)
+            roll=fold[j]
+            ox=round(fx*(1-roll)+x*roll)
+            pivot=round((cut+fy)*(1-roll)+(ankle+hy+lift)*roll)
+            if roll<(.34,.46)[j]:
+                y=np.arange(top,pivot)
+                u=np.clip((y-top)/max(1,pivot-top),0,1)
+                src=np.rint(start+(cut-start)*u).astype(int)
+                off=np.rint(hx*(1-u)+ox*u+(2*j-1)*max(0,-fy)*u*(1-u)).astype(int)
+                stocking=leg[src[:,None],(np.arange(160)-off[:,None])%160]
+                put(pic,rgba(stocking),0,top)
+            else:
+                boot=self.boots[j]
+                knee=123 if j else 120
+                shin=boot.crop((0,knee-120,160,ankle-120))
+                put(pic,shin.resize((160,max(1,pivot-knee-hy)),0),ox,knee+hy)
+            # The outside hem of the supporting knee hangs below the
+            # chair. Keep it with the thigh until the stocking swings out.
+            if j and roll>=.34:
+                put(pic,self.boots[j].crop((0,0,160,3)),ox,120+hy)
+            pitch=round((6 if j else -10)*sin(pi*roll)+(3 if j else -4)*rock)
+            overlap=2 if pitch else 0
+            shoe=rgba(leg[cut-overlap:]) if roll<.54 else self.boots[j].crop((0,ankle-120-overlap,160,40))
+            if pitch:
+                foot=blank()
+                put(foot,shoe,ox,pivot-overlap)
+                put(pic,foot.rotate(pitch,center=(70+20*j+ox,pivot),resample=Image.Resampling.NEAREST))
+            else:
+                put(pic,shoe,ox,pivot)
+
+        if dy!=ch or hx!=dx:
+            arms.stroke(ImageDraw.Draw(pic),(81+hx,82+ch),(81+dx,77+dy),4,'#13021b')
+        last=122 if self.elf else 116
+        rows=np.rint(np.linspace(80,last,last-79+hy-ch)).astype(int)
+        body=self.clothes[rows]
+        # The belt follows the shoulders while the two panels below
+        # it turn with their respective thighs about the waist seam.
+        put(pic,rgba(body[:21+hy-ch]),hx,80+ch)
+        for j,(lo,hi) in enumerate(((0,81),(81,160))):
+            if fold[j]<.34:
+                put(pic,rgba(body[21+hy-ch:,lo:hi]),hx+lo,101+hy)
+            else:
+                put(pic,self.lap.crop((lo,100,hi,120)),hx+lo,100+hy)
+        put(pic,self.heads[face],dx,dy)
+        pic=balance.align(pic,dx,dy)
+        # Release each original sleeve as a unit when its wrist pushes
+        # away from the hip, then solve shoulder, elbow and palm together.
+        for j,s in enumerate((-1,1)):
+            if not self.elf and t<(.08,.13)[j]:
+                put(pic,balance.align(m.layers['arm'+'LR'[j]],dx,dy),hx,ch)
+                continue
+            sh,el,palm=[shift(v,hx,ch) for v in (m.shoulders[j],m.elbows[j],m.palms[j])]
+            pt=(82+s*(23+5.3*touch),111-4*touch)
+            el,h=chain(sh,el,palm,pt,brace,s)
+            shoulder,el,h=[balance.palm(v,dx) for v in (sh,el,h)]
+            (m.sleeve if self.elf else arms.sleeve)(pic,j,shoulder,el,tuple(map(round,h)))
+        return pic
     def leap(self,k,i):
         """One set of hands, footwear and plaits, from push-off to settling."""
         off,land,n,_,direction=JUMPS[k]
@@ -419,6 +502,15 @@ class Perch(Doll):
             arms.stroke(d,anchor,root,7,'#13021b' if self.elf else '#0e0422')
             arms.stroke(d,anchor,root,5,self.model.hair if self.custom else '#ffbd43' if self.elf else '#006dfc')
         put(out,torso)
+        # Foreshorten the prop towards the torso, then swing its tip out
+        # before the head settles. The fingers travel with the handle.
+        size = round(160*amount)
+        if size:
+            prop = self.handheld.rotate(round(15*(1-amount)),center=(80,105),
+                                        resample=Image.Resampling.NEAREST)
+            prop = prop.resize((size,size), Image.Resampling.NEAREST)
+            if direction<0:prop=prop.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+            put(out,prop,80-size*.5-2*direction*amount,105-size*105/160)
         if amount<.61:
             head=balance.align(self.model.faces['closed'])
             head=head.rotate(-direction*round(12*amount),center=(80,70),resample=Image.Resampling.NEAREST)

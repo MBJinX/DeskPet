@@ -15,6 +15,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / 'base'))
 from acting import blank, curve, span, pulse, expression, bubble, star, heart, line, dot, LIGHT
 from cast_d import put
 import motions
+import balance
+import stance
 
 FPS = 48
 CLIPS = {
@@ -25,9 +27,15 @@ CLIPS = {
     'nap': ('抱膝打盹', 246, 'knees','knees','action'),
     'giggle': ('捧脸偷笑', 144, 'side','side','action'),
     'kitten': ('小猫蹭蹭', 216, 'cross','cross','action'),
-    'sit-down': ('坐下来', 48, 'stand','cross','transition'),
+    'sit-down': ('坐下来', 56, 'stand','cross','transition'),
+    'knees-down': ('屈膝坐下', 56, 'stand','knees','transition'),
+    'side-down': ('屈膝侧坐', 60, 'stand','side','transition'),
     'fold-knees': ('收腿抱膝', 40, 'cross','knees','transition'),
-    'fold-side': ('转身侧坐', 42, 'cross','side','transition'),
+    'fold-side': ('转身侧坐', 48, 'cross','side','transition'),
+    'knees-side': ('松手侧坐', 48, 'knees','side','transition'),
+    'cross-edge': ('舒腿坐到卡片边', 56, 'cross','ledge','transition'),
+    'knees-edge': ('松手坐到卡片边', 54, 'knees','ledge','transition'),
+    'side-edge': ('转身坐到卡片边', 60, 'side','ledge','transition'),
 }
 
 # Exact palette sampled from the standing cel.
@@ -94,8 +102,7 @@ def classic_rig():
         ImageDraw.Draw(h.faces[f]).line((94,64,103,64),SKIN)
     import classicface
     classicface.refine(h.faces,tilted=True)
-    # This photograph of the standing pose is used only at the top of
-    # sit-down, before the head rolls into the original seated drawing.
+    # Retain the exact standing face until the head rolls into the seated pose.
     neutral=h.faces['open'].copy()
     classicface.cat(neutral)
     h.art.paste(neutral, (0,0), neutral)
@@ -106,6 +113,7 @@ def classic_rig():
 # the supporting leg in the side pose. The garment's belt stays on the hips.
 BODY = {
     'stand': ((0,0),(0,0),(0,0)),
+    'ledge': ((0,0),(0,0),(0,-2)),
     'cross': ((0,21),(0,21),(0,21)),
     'knees': ((0,24),(0,25),(0,23)),
     'side': ((-5,24),(-6,24),(-1,24)),
@@ -114,6 +122,7 @@ BODY = {
 # Floor contact is y152. The shin in front passes over the opposite boot.
 LEGS = {
     'stand': (((73,113),(70,123),(71,136),0), ((89,113),(91,123),(90,136),0)),
+    'ledge': (((73,111),(68,111),(66,124),0), ((89,111),(92,121),(91,135),0)),
     'cross': (((73,133),(56,131),(82,145),1), ((89,133),(104,132),(70,145),-1)),
     'knees': (((72,131),(71,117),(70,136),0), ((90,131),(90,116),(91,136),0)),
     'side':  (((75,135),(61,134),(96,138),1), ((86,137),(62,140),(89,144),1))
@@ -121,6 +130,7 @@ LEGS = {
 # Shoulder, elbow and palm centres. Arms are not stretched to reach props.
 ARMS = {
     'stand': (((72,85),(69,96),(63,112)), ((92,85),(94,96),(101,112))),
+    'ledge': (((72,85),(62,97),(59,111)), ((92,85),(101,97),(105,111))),
     'cross': (((72,106),(63,117),(68,131)), ((92,106),(100,117),(94,131))),
     'knees': (((70,109),(57,122),(76,128)), ((93,109),(104,122),(86,128))),
     'side':  (((67,109),(60,121),(69,132)), ((87,109),(94,122),(82,134)))
@@ -358,6 +368,27 @@ GROUNDED = (
 )
 
 
+@lru_cache(None)
+def _braid_knots(h, idx):
+    """Cut rigid locks from the standing master, including the hooked end."""
+    master = h.layers['plait'+'LR'[idx]]
+    pivots = BRAIDS[idx]
+    pieces = [blank() for _ in pivots]
+    for pos, color in enumerate(master.getdata()):
+        if not color[3]:
+            continue
+        y,x = divmod(pos, master.width)
+        # The seam between two links follows the slant of the plait.
+        j = min(range(len(pivots)), key=lambda k:
+                (x-pivots[k][0])**2 + (y-pivots[k][1])**2)
+        pieces[j].putpixel((x,y),color)
+    result = []
+    for (x,y),piece in zip(pivots,pieces):
+        box = piece.getbbox()
+        result.append((piece.crop(box),box[0]-x,box[1]-y))
+    return result
+
+
 def braid(im, idx, head, spread, wave, flick):
     h = rig()
     if costume.get() and h.name in ('clove','chunky'):
@@ -375,34 +406,45 @@ def braid(im, idx, head, spread, wave, flick):
         # The last four rows of the curl lie gently on the desktop.
         y = mix(src[1],gy+21,t) + (dy-21*t)*(1-r**1.6)
         nodes.append((x,y))
-    if t < .22:
-        # The first part of the descent opens the exact standing braids,
-        # band by band, before they turn to rest along the floor.
-        shift = h.layers['plait'+'LR'[idx]]
-        knots = list(BRAIDS[idx])
-        for y in range(80,149):
-            i = max(0,min(5,sum(y>q[1] for q in knots) - 1))
-            u = min(1,max(0,(y-knots[i][1])/(knots[i+1][1]-knots[i][1])))
-            ax,ay = mix(knots[i],knots[i+1],u)
-            bx,by = mix(nodes[i],nodes[i+1],u)
-            put(im,shift.crop((0,y,160,y+2)),bx-ax,y+by-ay)
+    if not t and not dx and not dy and not flick:
+        put(im,h.layers['plait'+'LR'[idx]])
         return
     d = ImageDraw.Draw(im)
     prev = (59+dx,77+dy) if idx==0 else (103+dx,76+dy)
-    trace(d,K,[prev] + nodes,11)
+    # The outside strand turns first at the bend. Locks on the inside
+    # retain their original facets longer. Both plaits flex independently.
+    # The Firecracker left clasp sits one lock lower on the standing
+    # drawing. Slide this one clasp up the bend as the strand turns.
+    low_clasp = idx==0 and getattr(h,'name',None)=='firecracker'
+    sliding = low_clasp and t<.62
+    turns = (.28,.58,.17,.32 if low_clasp else .68,.36,.49,.42)
+    standing = _braid_knots(h,idx) if t<.73 else None
+    bend = curve(t,.04,.56)
+    if bend<1:
+        prev = mix(nodes[0],prev,bend)
+    width = 3+2*round(4*bend)
+    trace(d,K,[prev] + nodes,width)
     dark,main,band_color=(h.hair if costume.get() else (NAVY,BLUE,GOLD))
-    trace(d,dark,[prev] + nodes,7)
+    trace(d,dark,[prev] + nodes,max(1,width-4))
     for j,(x,y) in enumerate(nodes):
-        band = j==6 or j==2+idx
-        if band:
-            d.rounded_rectangle((round(x)-6,round(y)-4,round(x)+6,round(y)+4),3,K)
-            d.rounded_rectangle((round(x)-4,round(y)-2,round(x)+4,round(y)+2),1,band_color)
-            d.rectangle((round(x)-2,round(y)-2,round(x),round(y)),GLINT)
-        else:
+        turn = turns[j]+idx*.043
+        if standing and t < turn:
+            lock,ox,oy = standing[j]
+            put(im,lock,round(x)+ox,round(y)+oy)
+            if j==6:
+                return  # The original clasp and curl are a single rigid piece.
+            continue
+        if j!=6 and (j!=2+idx or sliding):
             dot(d,x,y,6,K)
             dot(d,x,y,4,main)
             # Faceted overlap where the two strands meet.
             polygon(d,dark,[(x-3,y+2),(x+1,y+4),(x-2,y+4)])
+            if not (sliding and j==3):
+                continue
+            x,y = mix(nodes[3],nodes[2],curve(t,.32,.62))
+        d.rounded_rectangle((round(x)-6,round(y)-4,round(x)+6,round(y)+4),3,K)
+        d.rounded_rectangle((round(x)-4,round(y)-2,round(x)+4,round(y)+2),1,band_color)
+        d.rectangle((round(x)-2,round(y)-2,round(x),round(y)),GLINT)
     curl = h.layers['plait'+'LR'[idx]].crop((0,132,160,149))
     if idx==0: curl.paste((0,0,0,0),(0,0,45,4))
     else: curl.paste((0,0,0,0),(116,0,160,4))
@@ -450,15 +492,18 @@ def neck(d,head,shoulders):
 
 
 def compose(pose, into=None, progress=0, breath=0, wave=0, nod=0, sway=0, flick=0,
-            face='open', cup=0, squeeze=0, offset=0, arc=0, hug=0, pet=None, joints=None):
+            face='open', cup=0, squeeze=0, offset=0, arc=0, hug=0, pet=None, joints=None, contact=False):
     h = rig()
     if costume.get() and h.name=='chunky':
         return h.compose(pose,face,sway,nod+breath+offset,wave,flick,cup,hug,squeeze,pet)
     im = blank()
     into = into or pose
     v = progress
-    seat = v if pose=='stand' else 1
+    descending = pose in ('stand', 'ledge')
+    seat = v if descending else 1
     shoulders,head,hip = mix(BODY[pose],BODY[into],v)
+    if pose=='ledge' and costume.get() and h.name=='clove':
+        head = add(head,(0,-2*(1-v)))
     shoulders = add(shoulders,(sway*.45,offset+breath*.6))
     head = add(head,(sway,offset+breath+nod))
     hip = add(hip,(0,offset*.4))
@@ -466,7 +511,18 @@ def compose(pose, into=None, progress=0, breath=0, wave=0, nod=0, sway=0, flick=
     if pet and pet[0]=='behind':
         put(im,pet[1])
     for j in range(2):
-        braid(im, j, head,seat,wave,flick)
+        if pose=='ledge' and seat < .08 and getattr(h,'name',None)!='clove':
+            # The two plaits hang wider at the sill. Ease that spread out
+            # around the roots before the moving knots take the load.
+            import cards
+            actor = cards.cast(getattr(h,'name','classic'))
+            brace = 1-curve(seat,0,.08)
+            actor.braid(im,j,round(head[0]),round(head[1]),0,.67*brace,
+                        3.7*brace,1.05*sin(-j*.71)*brace)
+        else:
+            braid(im, j, head,seat,wave,flick)
+    if contact:
+        back = im.copy()
     # Seat and shirt, then the two folded legs.
     hx,hy = hip
     seat_base(d,hip,seat,mix(float(pose=='knees'),float(into=='knees'),v))
@@ -494,47 +550,68 @@ def compose(pose, into=None, progress=0, breath=0, wave=0, nod=0, sway=0, flick=
             c = mix(c,(81+11*s,125+breath*.5),hug)
         if joints is not None:a,b,c=joints[j]
         arms.append((a,b,c))
-        if seat<.14:
-            put(im,h.layers['arm'+'LR'[j]],round((2*j-1)*12*seat),round(shoulders[1]))
+        arm(im,j,arms[-1],False)
+    # The shins pass one another only when folding the legs across the body.
+    planted = pose=='stand' and into=='knees'
+    legs = [None, None]
+    turning = into=='side' and pose!=into
+    for j in ((0,1) if pose=='side' else (1,0)):
+        z = v
+        if descending or into=='knees':
+            z = .27*v+.73*curve(v,.12,.96) if descending else v
+            z = min(1,max(0,z+(.065 if j else -.065)*sin(pi*z)))
+        base,knee,ankle,direction = mix(LEGS[pose][j],LEGS[into][j],z)
+        if descending:
+            # Hip and knee start to flex before the lifted shoe swings in.
+            base = mix(LEGS[pose][j][0],LEGS[into][j][0],v)
+            knee = mix(LEGS[pose][j][1],LEGS[into][j][1],v)
+        knee = add(knee,((1-2*j)*squeeze,-arc*.45))
+        if turning and j==1:
+            knee = add(knee,(0,-5*sin(pi*v)))
+            # A forward-facing boot starts on the floor. Lift it only as
+            # weight transfers, not by nine pixels on the first drawing.
+            lift = 1-abs(direction) if pose=='cross' else sin(pi*v)**2
+            ankle = add(ankle,(5*sin(pi*v),-9*lift))
+        # The rear shoe passes behind its partner. Swing that ankle a
+        # little higher to keep both toes visible at the crossing.
+        if j==1 and not planted and (descending or into=='knees' and pose!=into):
+            ankle=add(ankle,(1.6*sin(pi*z),-4.3*sin(pi*z)**2))
+        if not planted and costume.get() and j==1 and pose!=into:
+            # The decorated boots are wider than the original trouser
+            # cuffs. Raise the far foot before the ankles cross.
+            ankle=add(ankle,(0,-6*sin(pi*z)**2))
+        # The undersides of the shoes follow a shallow arc while folding.
+        if j and not planted:ankle = add(ankle,(0,-arc))
+        key = (base,knee,ankle,direction)
+        legs[j] = key
+        fold = curve(seat,.12,.37)
+        if turning and j==1 and v>.4:
+            # The nearer foot rolls over the far shin from toe to knee.
+            # Advance the overlap along the calf instead of swapping the
+            # depth of two whole trouser legs on a single exposure.
+            near = blank()
+            leg(near,key,j,fold)
+            put(im,near)
         else:
-            arm(im,j,arms[-1],False)
-    if seat < .14:
-        h.lower(im,(0,round(hip[1])),[(seat*6,0),(-seat*6,0)])
-    else:
-        # Leading foot lifts first, the planted heel stays level. The nearer
-        # shin changes depth while the ankles pass, rather than after the turn.
-        for j in ((0,1) if into=='side' and v>.58 or pose=='side' else (1,0)):
-            z = v
-            if pose=='stand' or into=='knees':
-                z = .27*v+.73*curve(v,.12,.96) if pose=='stand' else v
-                z = min(1,max(0,z+(.065 if j else -.065)*sin(pi*z)))
-            base,knee,ankle,direction = mix(LEGS[pose][j],LEGS[into][j],z)
-            if pose=='stand':
-                # Hip and knee start to flex before the lifted shoe swings in.
-                base = mix(LEGS[pose][j][0],LEGS[into][j][0],v)
-                knee = mix(LEGS[pose][j][1],LEGS[into][j][1],v)
-            knee = add(knee,((1-2*j)*squeeze,-arc*.45))
-            if into=='side' and j==1 and pose!=into:
-                knee = add(knee,(0,-5*sin(pi*v)))
-                ankle = add(ankle,(5*sin(pi*v),-9*(1-abs(direction))))
-            # The rear shoe passes behind its partner. Swing that ankle a
-            # little higher to keep both toes visible at the crossing.
-            if j==1 and (pose=='stand' or into=='knees' and pose!=into):
-                ankle=add(ankle,(1.6*sin(pi*z),-4.3*sin(pi*z)**2))
-            if costume.get() and j==1 and pose!=into:
-                # The decorated boots are wider than the original trouser
-                # cuffs. Raise the far foot before the ankles cross.
-                ankle=add(ankle,(0,-6*sin(pi*z)**2))
-            # The undersides of the shoes follow a shallow arc while folding.
-            ankle = add(ankle,(0,-arc*(1 if j else 0)))
-            leg(im,(base,knee,ankle,direction),j,curve(seat,.12,.37))
+            leg(im,key,j,fold)
+    if turning and v>.4:
+        # Only the overlap changes depth. Pivot the occlusion at the
+        # moving toe, then carry it along the calf towards the knee.
+        _,knee,ankle,_ = legs[1]
+        toe = add(ankle,(8,2))
+        if v < .86:
+            hidden = Image.new('L',near.size,255)
+            radius = (math.dist(toe,knee)+15)*curve(v,.40,.86)
+            dot(ImageDraw.Draw(hidden),*toe,round(radius),0)
+            near.paste((0,0,0,0),(0,0,160,160),hidden)
+        put(im,near)
     folded_seam(d,mix(float(pose=='knees'),float(into=='knees'),v))
     # Clavicle is behind the original head, which always keeps its own angle.
     if isinstance(face,Image.Image):
         plate=face
     else:
         plate=h.faces[face]
-        if pose=='stand' and not costume.get():
+        if descending and not costume.get():
             import classicface
             if face in classicface.CAT_FACES:
                 plate=plate.copy()
@@ -542,11 +619,12 @@ def compose(pose, into=None, progress=0, breath=0, wave=0, nod=0, sway=0, flick=
     put(im,plate,*head)
     if pet and pet[0]=='lap':
         put(im,pet[1])
-    if seat>=.14:
-        for j in range(2):
-            arm(im,j,arms[j],True,False)
-        for j in range(2):
-            hand(im,j,arms[j],hug>.35)
+    for j in range(2):
+        arm(im,j,arms[j],True,False)
+    for j in range(2):
+        hand(im,j,arms[j],hug>.35)
+    if contact:
+        return im, back, anchors(arms,legs,shoulders,hip)
     if pet and pet[0]=='front':
         put(im,pet[1])
     return im
@@ -574,28 +652,101 @@ def rests(pose, i, p):
     return compose(pose,wave=p*2,breath=breath,sway=sway,face=f,squeeze=pinch,nod=dip)
 
 
+@lru_cache(None)
+def edge_rest(skin):
+    # The card has its own lap, hands and raised left heel. Keep its original
+    # registration instead of treating it as a second standing pose.
+    if skin == 'clove':
+        import clove
+        return clove.neutral('ledge')
+    import cards
+    return cards.doll(skin).idle(0)
+
+
+def anchors(arms, legs, shoulder, hip):
+    return (arms[0] + arms[1] + legs[0][:3] + legs[1][:3] +
+            (add((81,94),shoulder), add((81,108),hip)))
+
+
+@lru_cache(None)
+def rest_back(skin, edge):
+    im = blank()
+    if skin == 'clove':
+        return im
+    import cards
+    m = cards.cast(skin)
+    for j in range(2):
+        if edge:
+            m.braid(im,j,0,0,0,.67,3.7,1.05*sin(-j*.71))
+        else:
+            put(im,m.layers['plait'+'LR'[j]])
+    return balance.align(im)
+
+
+def lower_to_floor(pose, t, source='stand'):
+    """A reversible bend, either on both feet or braced against the sill."""
+    h = rig()
+    edge = source == 'ledge'
+    skin = h.name if costume.get() else 'classic'
+    if edge:
+        upright = edge_rest(skin)
+    else:
+        upright = h.art if costume.get() else balance.align(h.art)
+    if t == 0:
+        return upright.copy()
+    v = curve(t, .015, .835)
+    tuck = pose == 'knees'
+    # On rising, let go of the shins before taking weight on the feet.
+    # Reverse the same gesture to close the arms after landing.
+    release = curve(t, .31, .91) if tuck else curve(t, .18, .83) if edge else v
+    reach = pulse(t, .04, .79)
+    dip = 1.25*pulse(t, .65, .24) - .55*pulse(t, .82, .17)
+    brace = pulse(t, .015, .52) if edge else 0
+    joints = []
+    for j, side in enumerate((-1, 1)):
+        sh, elbow, palm = ARMS[source][j]
+        target = ARMS[pose][j]
+        joints.append((add(mix(sh,target[0],v), (0,dip)),
+                       add(mix(elbow,target[1],v), (side*3*reach, .5*dip)),
+                       add(mix(palm,target[2],release), (side*(4*reach+3*brace), 3*brace-1.4*reach))))
+    contact = v < stance.END
+    frame = compose(source,pose,v,offset=dip,nod=-1.1*pulse(t,.20,.46),
+                    flick=2.3*pulse(t,.29,.56),arc=2.1*reach,face=blink(t,.54,.041),
+                    joints=joints,contact=contact)
+    align = 0 if skin=='clove' else 1-curve(t,.13,.78)
+    if not contact:
+        return balance.align(frame,amount=align)
+    im,back,current = frame
+    rest = anchors(ARMS[source], LEGS[source], BODY[source][0], BODY[source][2])
+    return stance.fit(balance.align(im,amount=align), upright, rest, current, v,
+                      balance.align(back,amount=align), rest_back(skin,edge))
+
+
 def shift(key,i,n):
     _,_,src,dst,_ = CLIPS[key]
     t = i/(n-1)
-    if key=='sit-down':
-        if i==0:
-            return rig().art.copy()
-        u = curve(t,.1,.73)
-        if i < 4:
-            return rig().art.copy()
-        # Dip and settle, while the braid tips fan outward behind the knees.
-        offset = -1.2*pulse(t,.025,.19)+2.6*pulse(t,.61,.22)-.85*pulse(t,.81,.18)
-        wink = blink(t,.54,.041)
-        return compose(src,dst,u,offset=offset,nod=-1.3*pulse(t,.31,.36),flick=2.7*pulse(t,.4,.53),
-                       arc=2.5*pulse(t,.28,.4),face=wink)
+    if dst=='ledge':
+        return lower_to_floor(src,1-t,'ledge')
+    if src=='stand':
+        return lower_to_floor(dst,t)
     else:
         u = curve(t,.045,.86)
         tuck = key=='fold-knees'
         head = -2.5*pulse(t,.07,.59) + 1.0*pulse(t,.68,.24)
         off = -1.3*pulse(t,.13,.56)
         sway = (1.2 if tuck else -2)*pulse(t,.14,.66)
+        joints = None
+        if src=='knees':
+            # Clear the knees before swinging the shins to one side.
+            joints = []
+            for j,side in enumerate((-1,1)):
+                sh,el,palm = mix(ARMS[src][j], ARMS[dst][j], curve(t,.015,.84))
+                free = pulse(t,.02,.72)
+                joints.append((add(sh,(sway*.45,off)),add(el,(side*free*3,off)),
+                               add(palm,(side*8*free,-6*free))))
         return compose(src,dst,u,offset=off,nod=head,flick=1.9*pulse(t,.13,.77),
-                       sway=sway,arc=(3 if tuck else 4)*pulse(t,.12,.71),face=blink(t,.52,.042))
+                       sway=sway,arc=(3 if tuck else 4)*pulse(t,.12,.71),face=blink(t,.52,.042),
+                       joints=joints)
 
 
 def gum(i,n,p):
@@ -663,11 +814,7 @@ def frame(key, i):
     _,n,pose,_,kind = CLIPS[key]
     p = tau*i/(n-1)
     if kind=='transition':
-        im=shift(key,i,n)
-        if key=='sit-down' and not costume.get():
-            from balance import align
-            return align(im,amount=1-curve(i,4,33))
-        return im
+        return shift(key,i,n)
     if kind=='pose':
         return rests(pose,i,p)
     if key=='bubble':

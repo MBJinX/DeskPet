@@ -12,7 +12,6 @@ ROOT=HERE.parent
 sys.path.insert(0,str(ROOT/'engine'))
 from wide import export
 from exposures import export_set
-from build import at
 import standing
 
 
@@ -67,7 +66,6 @@ def write_clip(directory,slot,clip,packed):
 
 
 def library(data,directory,reuse_wide=False):
-    import numpy as np
     images={}
     for skin,v in data['skins'].items():
         for k,m in v['clips'].items():
@@ -75,12 +73,6 @@ def library(data,directory,reuse_wide=False):
             item=images[slot]={}
             source=ROOT/'atlas'/m['file']
             packed={'atlas':pic(source)}
-            if m['kind']=='pose':
-                with Image.open(source) as im:
-                    def pixels(i):
-                        return np.asarray(at(im,i,m['cols'])).view(np.uint32)
-                    home=pixels(0)
-                    m['restDelta']=[int(np.count_nonzero(pixels(i)!=home)) for i in range(m['frames'])]
             if m['kind']!='transition':
                 packed['webp']=pic(ROOT/'webp'/skin/(k+'.webp'))
                 if 'light' in m:
@@ -125,7 +117,7 @@ def page(data,images,destination):
     d.ellipse((0,0,79,7),'#c48191')
     template=(HERE/'player.html').read_text('utf8')
     sounds=[base64.b64encode((HERE/'sfx'/('swirl%d.wav'%i)).read_bytes()).decode() for i in range(3)]
-    for k,sub in [('LINGER',(HERE/'linger.js').read_text('utf8')),('DAILY',(HERE/'daily.js').read_text('utf8')),('FLIGHT',(HERE/'flight.js').read_text('utf8')),('WISHES',wishes(data)),('CHIMES',js(sounds)),('VISITS',visits()),('QUIET',quiet(data)),('VISIT_CSS',(HERE/'visits.css').read_text('utf8')),('HEART',pic(icon)),('STAR',pic(star)),('SHADOW',pic(shadow)),('NIGHT',pic(HERE/'night.png')),('DAY',pic(HERE/'day.png')),('DATA',js(data)),('ASSETS',js(images))]:
+    for k,sub in [('SWITCHES',(HERE/'switches.js').read_text('utf8')),('LINGER',(HERE/'linger.js').read_text('utf8')),('DAILY',(HERE/'daily.js').read_text('utf8')),('FLIGHT',(HERE/'flight.js').read_text('utf8')),('WISHES',wishes(data)),('CHIMES',js(sounds)),('VISITS',visits()),('QUIET',quiet(data)),('VISIT_CSS',(HERE/'visits.css').read_text('utf8')),('HEART',pic(icon)),('STAR',pic(star)),('SHADOW',pic(shadow)),('NIGHT',pic(HERE/'night.png')),('DAY',pic(HERE/'day.png')),('DATA',js(data)),('ASSETS',js(images))]:
         template=template.replace('@@'+k+'@@',sub)
     destination.write_text(template,'utf8')
     print(destination,destination.stat().st_size,'bytes,',sum('pack' in r for r in images.values()),'motion packs')

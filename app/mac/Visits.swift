@@ -160,7 +160,8 @@ final class VisitRole {
 
     func sample(at t: Double, rest: Playback) -> (Step, Int) {
         guard let cue = cues.first(where: { t >= $0.begin && t < $0.end }) else {
-            return (rest.step, rest.frame(at: t))
+            // Interludes begin and end at the same joint, including the two sill glances.
+            return (rest.step, 0)
         }
         let n = skin.clips[cue.step.key]!.frames
         let frame = min(n-1, Int(progress(t, cue.begin, cue.end) * Double(n)))

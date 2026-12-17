@@ -262,6 +262,8 @@ def small(pose,u,key,act):
         s=2*j-1
         el=((29.5,59),(53.5,59))[j] if k else ((31,56),(53,56))[j] if c else ((33,57),(51,57))[j]
         palm=((38.5,60.5),(45,60.5))[j] if k else ((33.5,61.5),(50,61.5))[j] if c else ((28.5,62),(56,62))[j]
+        if pose=='side':
+            palm=((34,63),(42,65))[j]
         target=(43.35+s*(10.1-.56*warm)+dx*.922,44.93+dy*.9-s*(1.76+.55*a))
         mid=shift(mix(el,(target[0]+s*1.5,target[1]+7.85),ease(w)),1.05*s*sin(pi*w),0)
         bend=atan2(palm[1]-el[1],s*(palm[0]-el[0]))

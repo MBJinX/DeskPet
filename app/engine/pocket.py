@@ -11,6 +11,12 @@ EXTRA={
     'ledge':('卡片坐',224,'ledge','ledge','pose'),
     'fold-side':('转身侧坐',46,'seat','side','transition'),
     'on-edge':('挪到卡片边',48,'seat','ledge','transition'),
+    'fold-knees':('收腿抱膝',44,'cross','knees','transition'),
+    'cross-side':('转身侧坐',46,'cross','side','transition'),
+    'knees-side':('松手侧坐',44,'knees','side','transition'),
+    'cross-edge':('舒腿坐到卡片边',46,'cross','ledge','transition'),
+    'knees-edge':('松手坐到卡片边',44,'knees','ledge','transition'),
+    'side-edge':('转身坐到卡片边',46,'side','ledge','transition'),
 }
 PICK={**floor_picks,**cards.PICK}
 
@@ -98,6 +104,23 @@ def rest(pose):
     return finish(im)
 
 
+def change(start,end,t):
+    """Fold one knee at a time, keeping the seating height of the 80-unit rig."""
+    im = big.sheet()
+    u = floor.curve(t,.055,.93)
+    lift = sin(pi*u)**2
+    pivot = int(end=='side')-int(start=='side')
+    def weight(pose):
+        return (1-u if start==pose else u if end==pose else 0)
+    # Brace with open hands just before the heels cross, then regrip.
+    free = floor.span(t,.025,.32,.54,.89)
+    arms = ((free,(29,55),(26,57)),(free,(54,56),(58,57)))
+    big.pose(im,'half' if .32<t<.42 else 'open',-pivot*1.25*lift,-1.3*lift,
+             tau*t,lift,c=weight('cross'),k=weight('knees'),side=weight('side'),
+             ledge=weight('ledge'),lift=lift,spread=.62*lift,arms=arms,flick=1.1*lift)
+    return finish(im)
+
+
 def frame(key,i,n,pose):
     t=i/(n-1);a=tau*t
     g=floor.span(t,0,.22,.77,1)
@@ -136,6 +159,8 @@ def frames_for(skin,key):
     elif k in floor.CLIPS and kind=='action':source=floor.frames(k)
     elif notes in affection.NOTES:
         source=(affection.sample('chunky',start,notes,i/(n-1)) for i in range(n))
+    elif kind=='transition' and start!='seat':
+        source=(change(start,end,i/(n-1)) for i in range(n))
     else:source=(frame(k,i,n,end) for i in range(n))
     for i,pic in enumerate(source):
         if i==0:yield rest(start)

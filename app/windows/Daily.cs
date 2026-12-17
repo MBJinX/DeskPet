@@ -16,7 +16,7 @@ using PointI=System.Drawing.Point;
 using WImage=System.Windows.Controls.Image;
 [assembly:AssemblyTitle("金克丝与 Clove")]
 [assembly:AssemblyProduct("金克丝与 Clove · 像素桌宠")]
-[assembly:AssemblyVersion("27.0.0.0")]
+[assembly:AssemblyVersion("27.1.2.0")]
 namespace PixelJinx {
     static class Program {
         public static readonly bool Testing=Environment.GetCommandLineArgs().Skip(1).Contains("--check");
@@ -57,14 +57,8 @@ namespace PixelJinx {
         readonly QuietTime quiet=new QuietTime();
         long nextProbe;
         readonly Timing exposure=new Timing();
-        int tempo=1;
-        void FinishMood(){
-            if(exposure.Row==null)return;
-            long t=clock.ElapsedMilliseconds;
-            long mapped=exposure.Resume(C,Math.Max(0,t-started)*book.fps/1000);
-            tempo=(int)Math.Max(1,Math.Min(5,(C.frames-mapped+23)/24));
-            started=t-(mapped*1000+tempo*book.fps-1)/(tempo*book.fps);
-        }
+        ReleasePath release;
+        int releaseX,releaseY;
         bool automatic;
         Perch perch;
         long lastPerch;
@@ -88,6 +82,8 @@ namespace PixelJinx {
         int touchedFrame;
         string touchedKey;
         int oldFrame=-1,ox,oy,taps,dragX,dragY;
+        string dragPose;
+        bool detached,dragFacing;
         double travelX,travelY,walkStartX,walkStartY;
         System.Drawing.Rectangle walkArea;
         bool paused,pressed,dragging,manualHidden,fullscreen;
@@ -163,17 +159,22 @@ namespace PixelJinx {
             int x=pref.X-pref.Size/2,y=pref.Y-pref.Size*108/160;
             // Keep Options anchored at home throughout a ride. A settings save,
             // display change or quit mid-flight cannot store a temporary point.
-            if(now!=null&&C.Flies&&!dragging){
+            if(now!=null&&C.Flies&&!dragging&&!detached){
                 int left,top;
                 C.Locate(oldFrame,x-walkArea.Left,y-walkArea.Top,
                          walkArea.Width-pref.Size,walkArea.Height-pref.Size,out left,out top);
                 x=walkArea.Left+left;y=walkArea.Top+top;
             }
             int glowX=x,glowY=y;
-            if(now!=null&&C.light!=null&&!dragging){
+            if(now!=null&&C.light!=null&&!dragging&&!detached){
                 var pt=ShowPoint(oldFrame,x,y);
                 var sky=ShowPoint(Math.Min(oldFrame,C.frames-27),x,y);
                 x=pt.X;y=pt.Y;glowX=sky.X;glowY=sky.Y;
+            }
+            if(release!=null&&release.Move&&!dragging&&!detached){
+                long age=clock.ElapsedMilliseconds-started;
+                x=glowX=release.Position(releaseX,pref.X-pref.Size/2,age);
+                y=glowY=release.Position(releaseY,pref.Y-pref.Size*108/160,age);
             }
             double side=pref.Size/Desktop.Dpi(this);
             if(Width!=side)Width=Height=side;
@@ -214,7 +215,7 @@ namespace PixelJinx {
             }
         }
         void MoveWalk(int index){
-            if(visit!=null||drop!=null||dragging||C.Flies)return;
+            if(visit!=null||drop!=null||dragging||detached||C.Flies||(release!=null&&release.Move))return;
             if(C.path!=null){
                 int size=pref.Size;
                 double scale=size/(double)book.size;
@@ -248,16 +249,13 @@ namespace PixelJinx {
                 if(C.from!="ledge"||C.to!="ledge")return 0;
                 return Math.Max(0,53-5*Math.Min(i,C.frames-1-i));
             }
-            if(now.Id=="on-edge"){
-                int t=now.Back?C.frames-1-i:i;
-                return Math.Max(0,Math.Min(53,(t-15)*3));
-            }
-            return C.from=="ledge"&&C.to=="ledge"?53:0;
+            return ReleasePath.Shelf(C,now.Back,i);
         }
         void Draw(int i,bool glance=false){
             string file=glance?QuietTime.Sheet(pref.Look,now.Id):C.file;
             int columns=glance?8:C.cols;
-            bool flip=C.Mirror(i,pref.X-pref.Size/2-walkArea.Left,walkArea.Width-pref.Size);
+            bool flip=detached?C.Mirror(i,dragFacing?1:0,1):
+                C.Mirror(i,pref.X-pref.Size/2-walkArea.Left,walkArea.Width-pref.Size);
             int platform=ShelfWidth(i);
             if(i!=oldFrame||sheetKey!=file||mirrored!=flip||platform!=shelf){
                 if(sheetKey!=file){
@@ -295,11 +293,12 @@ namespace PixelJinx {
         void Delay(){ambientAt=clock.ElapsedMilliseconds+idle.Interval(pref.Pace,false);}
         void DelayPose(){poseAt=clock.ElapsedMilliseconds+idle.Interval(pref.Pace,true);}
         void Reschedule(){
-            if(!pref.Auto){StopLook();StopVisit();InterruptScene();}
+            if(!pref.Auto){StopLook(true);StopVisit(true);InterruptScene();}
             Delay();DelayPose();pref.Save();
         }
         void Begin(Step s){
             quiet.ResetLook();
+            release=null;detached=false;
             ClearBubbles();
             if(now!=null&&now.Id==Step.Exchange){
                 pref.Look=costume.Effect.target;
@@ -308,7 +307,7 @@ namespace PixelJinx {
                 if(library!=null)library.Reload();
             }
             now=s;oldFrame=-1;started=clock.ElapsedMilliseconds;
-            tempo=1;exposure.Start(C,random);
+            exposure.Start(C,random);
             if(C.kind=="pose"){
                 automatic=false;
                 // An HWND only lives for this session. Do not reopen in a
@@ -324,10 +323,12 @@ namespace PixelJinx {
             }
             ResetWalk(-1);
         }
-        void StopLook(){
+        void StopLook(bool settle=false){
             bool looking=quiet.Looking;
             quiet.ResetLook();
-            if(looking)Draw(0);
+            if(!looking||sheetKey==C.file)return;
+            if(settle&&StartRelease())return;
+            started=clock.ElapsedMilliseconds;Draw(0);
         }
         bool QuietTick(long ms,PointI? cursor=null){
             if(!Available||!pref.Auto||library!=null||taps!=0||C.kind!="pose"||todo.Count!=0){
@@ -342,8 +343,11 @@ namespace PixelJinx {
                     var p=cursor??Forms.Cursor.Position;
                     dx=p.X-pref.X;dy=p.Y-oy-pref.Size/2;
                 }
+                bool wasLooking=quiet.Looking;
                 int glance=quiet.Observe(ms,dx,dy,pref.Size);
+                if(!wasLooking&&quiet.Looking&&StartRelease())return true;
                 if(glance>=0){Draw(glance,true);return true;}
+                if(wasLooking){started=clock.ElapsedMilliseconds;Draw(0);return true;}
             }
             if(ms<quiet.NapAt)return false;
             string id=QuietTime.Nap(skin,now.Id,pref);
@@ -375,23 +379,70 @@ namespace PixelJinx {
         void QueueScene(List<Step> steps){
             automatic=true;
             todo=new Queue<Step>(steps);
+            StartPlanned();
+        }
+        // The caller can change the queue without restarting a release.
+        // No queue means an idle pose is settling for a glance or visitor.
+        bool StartRelease(){
+            if(release!=null)return true;
+            if(oldFrame<0)return false;
+            int x=pref.X,y=pref.Y;
+            if(!detached&&C.path!=null&&!C.Flies){
+                x=(int)Math.Round(walkStartX);y=(int)Math.Round(walkStartY);
+            }
+            int distance=detached?0:Math.Max(Math.Abs(x-pref.Size/2-ox),Math.Abs(y-pref.Size*108/160-oy));
+            var path=sheetKey!=C.file&&C.kind=="pose"?new ReleasePath(oldFrame):
+                new ReleasePath(C,now.Id,oldFrame,book.fps,distance);
+            if(path.Duration==0)return false;
+            release=path;releaseX=ox;releaseY=oy;
+            if(path.Move&&!detached){pref.X=x;pref.Y=y;Desktop.Clamp(pref,walkArea);}
+            started=clock.ElapsedMilliseconds;
+            return true;
+        }
+        bool AdvanceRelease(long ms){
+            long elapsed=Math.Max(0,ms-started);
+            if(elapsed<release.Duration){Draw(release.Cell(elapsed),release.Glance);return true;}
+            MoveWalk(release.Last);
+            if(todo.Count>0){Begin(todo.Dequeue());Draw(0);return true;}
+            release=null;started=ms;Draw(0);
+            quiet.ResumeLook(ms);
+            return false;
+        }
+        void StartPlanned(){
+            if(C.kind=="pose"&&todo.Count==1&&todo.Peek().Id==now.Id){
+                if(release!=null&&!release.Glance){
+                    release=null;
+                    started=clock.ElapsedMilliseconds-(Math.Max(0,oldFrame)*1000L+book.fps-1)/book.fps;
+                }
+                todo.Clear();Delay();DelayPose();automatic=false;return;
+            }
+            if(C.kind=="transition"||StartRelease())return;
             Begin(todo.Dequeue());Draw(0);
         }
-        void InterruptScene(){
-            if(!automatic)return;
-            string origin=Rest;
+        void Redirect(string target){
+            if(C.kind!="transition"||now.Id==Step.Exchange)return;
+            int n=Math.Max(0,oldFrame);
+            if(ReleasePath.Turn(C,now.Back,n,target)){
+                now=new Step(now.Id,!now.Back);
+                oldFrame=C.frames-1-n;
+            }
+            // Backward and forward indices refer to the exact same artwork.
+            started=clock.ElapsedMilliseconds-(Math.Max(0,oldFrame)*1000L+book.fps-1)/book.fps;
+        }
+        void ReturnTo(string pose){
             automatic=false;
-            // Drop every remaining idle clip immediately. If partway
-            // through a posture change, finish just that short transition.
-            todo=new Queue<Step>(skin.Route(skin.End(now),origin));
-            if(C.kind!="transition"){Begin(todo.Dequeue());Draw(0);}
+            Redirect(pose);
+            todo=new Queue<Step>(skin.Route(skin.End(now),pose));
+            StartPlanned();
+        }
+        void InterruptScene(){
+            if(automatic)ReturnTo(Rest);
         }
         void Play(string id,string returnTo=null){
             if(costume!=null||String.IsNullOrEmpty(id)||!skin.clips.ContainsKey(id))return;
             quiet.Touch(clock.ElapsedMilliseconds);
-            StopEffects();
-            InterruptScene();
-            FinishMood();
+            StopEffects(true);
+            automatic=false;
             var pick=skin.clips[id];
             bool leaves=pick.X(id)!=0||pick.Y()!=0;
             string goal=pick.kind=="pose"?id:(returnTo??pick.to);
@@ -402,8 +453,9 @@ namespace PixelJinx {
             if(manualHidden){manualHidden=false;if(!fullscreen){Show();Place(true);}}
             paused=false;SyncClock();Delay();poseAt=0;taps=0;
             if(skin.clips[id].kind=="action")reactions.Last=id;
+            Redirect(pick.from);
             todo=new Queue<Step>(skin.Route(skin.End(now),id,returnTo));
-            if(C.kind=="pose"){Begin(todo.Dequeue());Draw(0);}
+            StartPlanned();
         }
         void Quick(Choice mode,string pose){
             if(costume!=null)return;
@@ -413,7 +465,7 @@ namespace PixelJinx {
         void Down(object sender,MouseButtonEventArgs e){
             if(pref.Pass||costume!=null)return;
             quiet.Touch(clock.ElapsedMilliseconds);
-            StopEffects();
+            StopEffects(true);
             if((Keyboard.Modifiers&ModifierKeys.Shift)!=0){
                 string next=book.NextLook(pref.Look);
                 if(next!=null){ChangeSkin(next);e.Handled=true;return;}
@@ -429,15 +481,21 @@ namespace PixelJinx {
             if(!pressed)return;
             var p=Forms.Cursor.Position;int dx=p.X-start.X,dy=p.Y-start.Y;
             if(!dragging&&Math.Abs(dx)+Math.Abs(dy)<6)return;
-            if(!dragging){
-                dragging=true;taps=0;
-                var pose=perch!=null?FreePose:skin.FreePose(Rest);
-                automatic=false;perch=null;todo.Clear();
-                pref.X=dragX+dx;pref.Y=dragY+dy;
-                Begin(new Step(!paused&&pose=="stand"&&skin.clips.ContainsKey("lift")?"lift":pose));
-                Draw(0);
-            }
-            pref.X=dragX+dx;pref.Y=dragY+dy;Place();
+            DragTo(dragX+dx,dragY+dy);
+        }
+        void DragTo(int x,int y){
+            pref.X=x;pref.Y=y;
+            if(dragging){Place();return;}
+            // Move the window immediately. The previous trajectory must
+            // stay detached through its final cel, even on a quick release.
+            dragPose=perch!=null?FreePose:skin.FreePose(Rest);
+            dragging=detached=true;dragFacing=mirrored;taps=0;
+            automatic=false;perch=null;todo.Clear();Place();
+            if(paused)return;
+            string goal=dragPose=="stand"&&skin.clips.ContainsKey("lift")?"lift":dragPose;
+            Redirect(skin.clips[goal].from);
+            todo=new Queue<Step>(skin.Route(skin.End(now),goal));
+            StartPlanned();
         }
         void Up(object sender,MouseButtonEventArgs e){
             if(!pressed)return;bool moved=dragging;pressed=dragging=false;ReleaseMouseCapture();
@@ -455,15 +513,12 @@ namespace PixelJinx {
         }
         void Unseat(){
             if(perch==null)return;
-            StopEffects();
+            StopEffects(true);
             string home=FreePose;
             perch=null;automatic=false;pref.Pose=home;Delay();
             if(costume!=null)return;
-            todo=new Queue<Step>(skin.Route(skin.End(now),home));
-            if(C.Flies||C.path!=null)return;
             if(paused){todo.Clear();Begin(new Step(home));Draw(0);}
-            else if(C.kind=="transition")Draw(Math.Max(0,oldFrame));
-            else{Begin(todo.Dequeue());Draw(0);}
+            else ReturnTo(home);
         }
         void CheckPerch(bool force=false){
             if(perch==null||dragging||pressed||costume!=null||C.Flies||C.path!=null)return;
@@ -493,29 +548,36 @@ namespace PixelJinx {
             var area=Desktop.Work(p.X,p.Y);
             pref.X=dragX+p.X-start.X;pref.Y=dragY+p.Y-start.Y;
             Desktop.Clamp(pref,area);
-            string original=skin.End(now);
+            Perch support=null;
             if(pref.EdgeSeat&&skin.CanPerch){
-                perch=Perch.Find(Desktop.Surfaces(window),area,pref.Size,pref.X,pref.Y,p.Y);
-                if(perch==null)perch=Perch.Bottom(area,pref.Size,pref.X,pref.Y,p.Y);
-                if(perch!=null){
-                    perch.Restore=skin.FreePose(original);
-                    pref.X=perch.CenterX;pref.Y=perch.CenterY;
-                    lastPerch=wall.ElapsedMilliseconds;
-                }
+                support=Perch.Find(Desktop.Surfaces(window),area,pref.Size,pref.X,pref.Y,p.Y);
+                if(support==null)support=Perch.Bottom(area,pref.Size,pref.X,pref.Y,p.Y);
+            }
+            LandAt(support);
+        }
+        void LandAt(Perch support){
+            string original=dragPose;dragPose=null;
+            perch=support;
+            if(perch!=null){
+                perch.Restore=original;
+                pref.X=perch.CenterX;pref.Y=perch.CenterY;
+                lastPerch=wall.ElapsedMilliseconds;
             }
             pref.Placed=true;pref.Pose=perch==null?original:FreePose;
             pref.Save();Delay();poseAt=0;Place(true);
-            string destination=perch==null?original:"ledge";
-            // Finish the lift before the pose graph takes over, so that
-            // the existing stand -> on-edge drawings are always used.
-            todo=new Queue<Step>(skin.Route(original,destination));
-            if(now.Id=="lift"&&!paused){
-                started=clock.ElapsedMilliseconds-Math.Max(0,C.frames-14)*1000/book.fps;
-            }else{
-                if(paused){todo.Clear();todo.Enqueue(new Step(destination));}
-                Begin(todo.Dequeue());Draw(0);
-                if(perch==null&&!paused&&skin.clips.ContainsKey("bounce")&&skin.clips["bounce"].from==now.Id)Play("bounce");
+            ResetWalk(oldFrame);
+            SetDown(original,perch==null?original:"ledge");
+        }
+        void SetDown(string original,string destination){
+            if(!paused&&perch==null&&original==destination&&skin.clips.ContainsKey("bounce")&&skin.clips["bounce"].from==original){
+                Play("bounce");return;
             }
+            // A pending lift belongs only to this drag. Replace it with the
+            // landing route from the current clip, not the intended lift.
+            Redirect(destination);
+            todo=new Queue<Step>(skin.Route(skin.End(now),destination));
+            StartPlanned();
+            if(C.kind=="pose"&&release==null)detached=false;
         }
         void React(){
             var x=hit.X*160/ActualWidth;var y=hit.Y*160/ActualHeight;
@@ -550,15 +612,18 @@ namespace PixelJinx {
             if(paused)return;
             if(drop!=null){FallTick(ms);return;}
             if(!pressed&&taps>0&&ms>=clickAt)React();
+            if(release!=null&&AdvanceRelease(ms))return;
             if(!quiet.Looking&&VisitorTick(ms))return;
             if(QuietTick(ms))return;
-            if(!pressed&&taps==0&&pref.Auto&&C.kind=="pose"&&
+            if(!pressed&&!dragging&&taps==0&&pref.Auto&&C.kind=="pose"&&todo.Count==0&&
                 (ms>=ambientAt||(pref.AutoPose&&ms>=poseAt))){
                 StartScene(ms);
             }
-            long n=Math.Max(0,clock.ElapsedMilliseconds-started)*book.fps*tempo/1000;
+            if(release!=null)return;
+            long elapsed=Math.Max(0,clock.ElapsedMilliseconds-started);
+            long n=elapsed*book.fps/1000;
             if(dragging&&now.Id=="lift"&&n>=62)n=16+(n-16)%46;
-            if(!dragging&&todo.Count>0&&n>=exposure.Count(C)){
+            if((!dragging||now.Id!="lift")&&todo.Count>0&&n>=exposure.Count(C)){
                 MoveWalk(C.frames-1);
                 Begin(todo.Dequeue());n=0;
             }
@@ -579,18 +644,18 @@ namespace PixelJinx {
         }
         void ChangeSkin(string key){
             if(pressed||dragging||costume!=null||pref.Look==key||!book.skins.ContainsKey(key))return;
-            StopEffects();
-            InterruptScene();
-            FinishMood();
+            StopEffects(true);
+            automatic=false;
             string pose=Rest;
             if(perch!=null&&!book.skins[key].CanPerch)perch=null;
             taps=0;paused=false;
             if(manualHidden){manualHidden=false;if(!fullscreen)Show();}
             SyncClock();Delay();
+            Redirect(skin.home);
             costume=book.Change(pref.Look,key,skin.End(now),pose);
             if(costume!=null){
                 todo=new Queue<Step>(costume.Plan);
-                if(C.kind=="pose"){Begin(todo.Dequeue());Draw(0);}
+                StartPlanned();
                 return;
             }
             skin=book.skins[key];pref.Look=key;
@@ -619,7 +684,7 @@ namespace PixelJinx {
         public void ShowControls(){
             if(now==null)return;
             quiet.Touch(clock.ElapsedMilliseconds);
-            StopEffects();
+            StopEffects(true);
             taps=0;
             if(library!=null&&library.View.IsVisible&&library.View.WindowState!=WindowState.Minimized){
                 library.View.Close();return;

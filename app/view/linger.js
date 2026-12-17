@@ -5,6 +5,7 @@ let take=null,takeIndex=-1;
 function totalFrames(){return take?.length??clips[cur.id].frames}
 function atlasCell(f){
  const c=clips[cur.id];
+ if(closing&&f===frame)return closing.cells[closing.cursor];
  return take?.[f]??(cur.rev?c.frames-1-f:f)
 }
 function stayLength(c,track){
@@ -27,7 +28,7 @@ function rollTake(){
  $('#seek').max=totalFrames()-1
 }
 function restartTake(){
- swooshStep=0;elapsed=0;frame=-1;rollTake()
+ closing=null;swooshStep=0;elapsed=0;frame=-1;rollTake()
 }
 // Reassemble the selected lossless WebP from shared change rectangles.
 // Timestamps are rounded at absolute frame boundaries to prevent drift.

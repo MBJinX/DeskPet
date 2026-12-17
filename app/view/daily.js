@@ -129,7 +129,7 @@ function describeLife(){
 }
 function restLife(wait=11000){
  free.active=free.next=null; free.stop=free.wanted=false;free.index=0;
- free.age=0;free.wait=wait;free.restFrame=null;describeLife()
+ free.age=0;free.wait=wait;describeLife()
 }
 function playBeat(){
  let id=free.active[free.index];
@@ -171,17 +171,7 @@ function lifeTick(dt){
  }
  const pose=clips[cur.id];
  if(pose.kind!=='pose'||(!free.wanted&&free.age<free.wait))return;
- // Pick the nearest quiet return to the entry drawing, even during a blink.
- if(!free.wanted&&pose.restDelta&&free.wait>0){
-    if(free.restFrame==null){
-       const here=Math.floor(elapsed),end=Math.min(pose.frames-1,here+Math.ceil(.6*DATA.fps*rate));
-       let best=here;
-       for(let i=here+1;i<=end;i++)
-          if(pose.restDelta[i]+(i-here)*.8<pose.restDelta[best]+(best-here)*.8)best=i;
-       free.restFrame=best;free.deadline=free.age+640
-    }
-    if(elapsed<free.restFrame&&free.age<free.deadline)return
- }
+ // Manual and automatic requests share the same idle contact planner.
  beginBeat()
 }
 function setLiving(on){
@@ -207,7 +197,7 @@ document.addEventListener('visibilitychange',()=>{previous=performance.now();des
 // A short pixel ledge at the sit bones, behind the boots and plaits.
 const sill=$('#sill'),board=sill.getContext('2d'),seatHint=$('#seatHint');let drawnSill='';
 function paintSeat(){
- const key=cur.id, c=clips[key],p=key==='on-edge'?(cur.rev?1-frame/(c.frames-1):frame/(c.frames-1)):c.from==='ledge'?1:0;
+ const p=sillProgress(clips[cur.id],cur.rev,frame);
  let cue=hoverSeat&&drag?.moved;
  const help=cue&&stage.dataset.scene!=='grid'&&!!clips.ledge;
  seatHint.hidden=!help;
@@ -263,10 +253,7 @@ function playMood(key){
     arrival=source.smileLink[atlasCell(frame)]||0
  }
  clearTimeout(clickTimer);clicks=0;
- request(id,false,true);
+ request(id,false,true,arrival);
  returnPose=selectedPose;
- if(arrival&&cur.id===id){
-    elapsed=arrival;frame=-1;draw()
- }
 }
 for(let b of moodButtons)b.onclick=()=>playMood(b.dataset.mood);

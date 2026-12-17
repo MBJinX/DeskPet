@@ -3,7 +3,7 @@
 const flight=$('#flight'),comet=$('#comet'),launchBtn=$('#launch');
 const ship=comet.getContext('2d'),spark=flight.getContext('2d');
 const showLights=$('#lights'),lightBrush=showLights.getContext('2d');
-let inAir=false;
+let inAir=false,flightPosition=null;
 const routeIcons={
   classic:'M7 13C10 6 15 3 21 3c0 6-3 11-10 14zM9 9H5l-3 4h5m8 2v4l-4 3v-5M3 21l3-3M16 8h.2',
   elf:'M5 16V6h2V3h4v3h2v6h6V6h-3V4h6v2h-1v10zM8 9h2M4 17h17M5 17a3 3 0 1 0 6 0m3 0a3 3 0 1 0 6 0',
@@ -38,7 +38,7 @@ function goFly(){
 }
 launchBtn.onclick=goFly;
 function settle(){
- inAir=false;flight.hidden=comet.hidden=true;
+ inAir=false;flightPosition=null;flight.hidden=comet.hidden=true;
  stage.classList.remove('inFlight');
 }
 function airXY(c,i,box){
@@ -62,12 +62,17 @@ function flightTick(c,i){
  if(flight.width!==Math.ceil(ww/2)||flight.height!==Math.ceil(hh/2)){
     flight.width=Math.ceil(ww/2);flight.height=Math.ceil(hh/2);
  }
- let [tx,ty]=airXY(c,i,dims),facing=dims.flip&&i>=17&&i<c.frames-17;
+ const returning=closing?.flight;
+ const u=returning?smoothUnit(closing.spent/closing.duration):0;
+ let [tx,ty]=returning?[Math.round(returning[0]*(1-u)+x*u),Math.round(returning[1]*(1-u)+y*u)]:airXY(c,i,dims);
+ const facing=dims.flip&&i>=17&&i<c.frames-17;
+ flightPosition=[tx,ty];
  comet.style.width=comet.style.height=size+'px';comet.style.transform='translate('+tx+'px,'+ty+'px)';
  ship.setTransform(1,0,0,1,0,0);ship.clearRect(0,0,160,160);
  if(facing)ship.setTransform(-1,0,0,1,160,0);
  ship.drawImage(canvas,0,0);
  spark.clearRect(0,0,flight.width,flight.height);
+ if(returning)return;
  let colors=name==='classic'?['#ff378e','#ffe671','#43e5ff','#fff2e2']:name==='elf'?['#2ca989','#ffe860','#ff5072','#fff7cc']:[palette(name)[3],'#ffe860',palette(name)[1],name==='clove'?'#58f7f0':'#fff7cc'];
  for(let j=0;j<19;j++){
     let n=i-((i%3)+j*3);
@@ -103,7 +108,7 @@ function lightTick(c,i){
 }
 function updateSpace(){
  if(!cur||frame<0)return;
- const c=clips[cur.id],i=cur.rev?c.frames-1-frame:frame;
+ const c=clips[cur.id],i=atlasCell(frame);
  flightTick(c,i);lightTick(c,i)
 }
 window.addEventListener('resize',updateSpace);window.addEventListener('scroll',updateSpace,{passive:true});

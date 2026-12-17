@@ -6,7 +6,7 @@ const visits=(function(scenes,art){
   const trigger=$('#visitNow'), choice=$('#visitFriend'), toggle=$('#visitToggle');
   const bubbles=createFloatingBubbles();
   const preference='jinx.visits.26';
-  let enabled=true,visit=null,bubbleFrame=-1;
+  let enabled=true,visit=null,bubbleFrame=-1,returning=[];
   try{enabled=localStorage.getItem(preference)!=='off'}catch{}
   toggle.setAttribute('aria-pressed',enabled);
   toggle.onclick=()=>{
@@ -120,7 +120,8 @@ const visits=(function(scenes,art){
       }
       const u=(t-part.a)/(part.b-part.a);
       const lean=part.id==='tilt'?-.12*side*Math.sin(u*Math.PI):0;
-      const sample=part.id==='@glance'?glanceCell(u*1400,guest?-side:side,mirror):part.rev?1-u:u;
+      const sample=part.id==='@glance'?glanceCell(u*1400,guest?-side:side,mirror):
+                   part.id==='ledge'&&scene.motion==='still'?0:part.rev?1-u:u;
       actor(look,part.id,p,sample,mirror,lean);
     };
   }
@@ -238,8 +239,28 @@ const visits=(function(scenes,art){
     visit.t=0;
     pause(false);
   }
+  function cancelReturn(){
+    for(const motion of returning)motion.cancel();
+    returning=[];
+  }
+  // Leaving mid-scene: the actor may be a whole seat away from the saved
+  // anchor. Return the sprite there while the newly requested clip starts.
+  // Individual translate/scale properties leave jump transforms untouched.
+  function returnHome({host,anchor,t}){
+    if(!host||t>=9900||!canvas.animate)return;
+    const dx=host.x-anchor.x,dy=host.y-anchor.y;
+    if(Math.hypot(dx,dy)<1)return;
+    const motion={duration:270,easing:'ease-in-out'};
+    returning=[canvas.animate([
+      {translate:dx*100/160+'% '+dy*100/160+'%',scale:String(host.size/160)},
+      {translate:'0% 0%',scale:'1'}
+    ],motion),$('#shade').animate([
+      {translate:dx*100/80+'% 0%'},{translate:'0% 0%'}
+    ],motion)];
+  }
   function stop(){
     if(!visit)return;
+    returnHome(visit);
     visit=null;
     stage.classList.remove('visiting');
     trigger.textContent='请朋友来';trigger.setAttribute('aria-pressed','false');
@@ -252,13 +273,15 @@ const visits=(function(scenes,art){
   }
   function begin(requested){
     if(costume||drag||document.hidden||visit)return;
+    cancelReturn();
     const pairing=planner.invite(name,requested,selectedPose==='ledge'||edgePin);
     if(!pairing)return;
     if(requested)quiet.interrupt();
     stopTour();stopReel();auto(false);restLife();
     clearTimeout(clickTimer);clicks=0;
     pause(false);
-    if(cur.id!==selectedPose||queue.length||returnPose)request(selectedPose,true);
+    // Settle even an animated idle before the host's first entrance cel.
+    request(selectedPose,true);
     bubbles.reset();layer.hidden=true;
     const v=visit={...pairing,t:0,sheets:new Map(),anchor:{x:160+shift,y:104+height}};
     const {guest}=v;
@@ -287,7 +310,7 @@ const visits=(function(scenes,art){
     if(visit){
       if(!running)return;
       if(!visit.ready){
-        if(cur.id!==selectedPose||queue.length||![...visit.sheets.values()].every(im=>im.naturalWidth))return;
+        if(cur.id!==selectedPose||queue.length||frame<0||![...visit.sheets.values()].every(im=>im.naturalWidth))return;
         visit.ready=true;stage.classList.add('visiting');layer.hidden=false;
       }
       visit.t+=dt;
@@ -333,7 +356,7 @@ const visits=(function(scenes,art){
     b.addEventListener('click',stop,true);
   }
   $('#category').addEventListener('change',stop,true);
-  return {choose,tick,stop,replay,blowing,get active(){return !!visit},
+  return {choose,tick,stop,replay,blowing,cancelReturn,get active(){return !!visit},get ready(){return !!visit?.ready},
           get title(){return visit?lookTitle(visit.guest)+' 来串门':'';},
           get line(){return visit?visit.scene.title:'';}};
 })(@@VISIT_SCENES@@,@@VISIT_ICONS@@);

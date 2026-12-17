@@ -29,11 +29,86 @@ namespace PixelJinx {
         }
         public int Count(Clip c){return Row==null?c.frames:Row.Length;}
         public int Cell(int tick){return Row==null?tick:Row[tick];}
-        public long Resume(Clip c,long n){
-            if(Row==null)return n;
-            long normal=Math.Min(n,Math.Max(c.linger.cut,n-(Row.Length-c.frames)));
-            Row=null;
-            return normal;
+    }
+
+    // All entries are atlas cells, including the extra artwork used by
+    // extended expressions. A release starts on the exact displayed cell.
+    sealed class ReleasePath {
+        readonly List<int> cells=new List<int>();
+        public int Count {get{return cells.Count;}}
+        public int First {get{return cells[0];}}
+        public int Last {get{return cells[cells.Count-1];}}
+        public readonly int Duration;
+        public readonly bool Move,Glance;
+        public ReleasePath(Clip clip,string id,int cell,int fps,int distance){
+            cells.Add(cell);
+            if(!Follow(clip))Fallback(clip,cell);
+            int count=cells.Count;
+            if(count==1)return;
+            int target=clip.kind=="pose"?fps/4:(fps*3+4)/5;
+            // Short releases retain their native cadence. Never exceed 1.5x.
+            Duration=(Math.Min(count,target)*1000+fps-1)/fps;
+            Duration=Math.Max(Duration,(count*2000+3*fps-1)/(3*fps));
+            bool natural=count<=target&&Last==clip.frames-1;
+            for(int i=1;natural&&i<count;i++)natural=cells[i]==cells[i-1]+1;
+            Move=!natural&&(clip.path!=null||clip.Flies||clip.light!=null||clip.X(id)!=0||clip.Y()!=0);
+            if(Move&&distance>0)Duration=Math.Max(Duration,Math.Min(1400,380+distance*2));
+        }
+        // The separate glance strip has two 16-cell loops. Return through
+        // the nearer end of the current eye direction, never through the other.
+        public ReleasePath(int glance){
+            Glance=true;
+            int goal=glance/16*16+(glance%16<8?0:15);
+            cells.Add(glance);
+            while(Last!=goal)cells.Add(Last+Math.Sign(goal-Last));
+            if(Count>1)Duration=(Count*1400+23)/24;
+        }
+        bool Follow(Clip clip){
+            var next=clip.releaseNext;
+            if(next==null||next.Length!=clip.CellCount)return false;
+            while(Last!=0&&Last!=clip.frames-1){
+                if(Count>=next.Length||Last<0||Last>=next.Length||next[Last]==Last)return false;
+                cells.Add(next[Last]);
+            }
+            return true;
+        }
+        void Fallback(Clip clip,int cell){
+            // Older atlases have no routing table. Leave a held expression
+            // through its recorded track, then use the nearer original end.
+            cells.Clear();cells.Add(cell);
+            if(cell>=clip.frames&&clip.linger!=null){
+                foreach(var row in clip.linger.tracks){
+                    int at=Array.IndexOf(row,cell);
+                    if(at<0)continue;
+                    for(int i=at+1;i<row.Length&&Last>=clip.frames;i++)
+                        if(row[i]!=Last)cells.Add(row[i]);
+                    if(Last<clip.frames)break;
+                }
+                if(Last>=clip.frames)cells.Add(clip.linger.cut);
+            }
+            int goal=Last*2<clip.frames?0:clip.frames-1;
+            while(Last!=goal)cells.Add(Last+Math.Sign(goal-Last));
+        }
+        public int Cell(long elapsed){
+            if(Duration==0)return Last;
+            int n=(int)(Math.Min(Duration,Math.Max(0,elapsed))*Count/Duration);
+            return cells[Math.Min(Count-1,n)];
+        }
+        public int Position(int start,int end,long elapsed){
+            if(Duration==0)return end;
+            double t=Math.Max(0,Math.Min(1,elapsed/(double)Duration));
+            return (int)Math.Round(start+(end-start)*t*t*(3-2*t));
+        }
+        public static bool Turn(Clip c,bool back,int frame,string goal){
+            if(c.kind!="transition"||goal==(back?c.from:c.to))return false;
+            return goal==(back?c.to:c.from)||frame*2<c.frames-1;
+        }
+        public static int Shelf(Clip c,bool back,int i){
+            if(c.from==c.to)return c.to=="ledge"?53:0;
+            if(c.from!="ledge"&&c.to!="ledge")return 0;
+            int t=back?c.frames-1-i:i;
+            if(c.from=="ledge")t=c.frames-1-t;
+            return Math.Max(0,Math.Min(53,(int)Math.Round((t/(double)(c.frames-1)-.28)*155)));
         }
     }
     sealed class Clip {
@@ -41,7 +116,8 @@ namespace PixelJinx {
         public string label, from, to, kind, file, group, source, target;
         public int frames, cols, thumb;
         public int[][] path,air,light;
-        public int[] colors, smileLink;
+        public int[] colors, smileLink,releaseNext;
+        public int CellCount {get{return linger==null?frames:linger.cells;}}
         public bool Flies {get{return air!=null&&air.Length==frames;}}
         public bool Mirror(int frame,int x,int width){
             return Flies&&frame>=17&&frame<=frames-18&&x>width*.5;
@@ -215,6 +291,7 @@ namespace PixelJinx {
         public QuietTime(){Touch(0);}
         public void Touch(long ms){NapAt=ms+180000;}
         public void Slept(long ms,Random dice){NapAt=ms+dice.Next(480000,720001);}
+        public void ResumeLook(long ms){if(Looking){lookStart=ms;nextLook=ms+25000;}}
         public void ResetLook(){outside=false;entered=lookStart=-1;}
         public static string Sheet(string skin,string pose){return "glances/"+skin+"-"+pose+".png";}
         public static int Frame(long age,int side){
@@ -407,9 +484,8 @@ namespace PixelJinx {
         }
         public bool CanPerch {
             get{
-                Clip transition;
-                return HasPose("ledge")&&clips.TryGetValue("on-edge",out transition)
-                    &&transition.kind=="transition"&&transition.from==home&&transition.to=="ledge";
+                return HasPose("ledge")&&clips.Values.Any(c=>c.kind=="transition"&&
+                    ((c.from==home&&c.to=="ledge")||(c.from=="ledge"&&c.to==home)));
             }
         }
         public string FreePose(string id){return id!="ledge"&&HasPose(id)?id:home;}

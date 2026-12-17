@@ -18,12 +18,18 @@
 | --- | --- |
 | Mac 桌宠 | [DeskPet-macOS-universal.zip](https://github.com/MBJinX/DeskPet/releases/latest/download/DeskPet-macOS-universal.zip) 解压后打开「金克丝桌宠.app」。支持 macOS 12 及以上的 Apple 芯片和 Intel 设备。 |
 | 浏览器试玩 | [DeskPet-Offline.zip](https://github.com/MBJinX/DeskPet/releases/latest/download/DeskPet-Offline.zip) 完整解压，保留 `preview-data`，双击 `index.html`。打开 `Clove.html` 能对照原图慢放动作。 |
-| 提取美术素材 | [DeskPet-Artwork.zip](https://github.com/MBJinX/DeskPet/releases/latest/download/DeskPet-Artwork.zip) 包括 621 段基础动画的 PNG 图集、关键帧、透明 WebP 和 `atlas/index.json`。反向过渡通过倒放同一段实现。 |
+| 提取美术素材 | [DeskPet-Artwork.zip](https://github.com/MBJinX/DeskPet/releases/latest/download/DeskPet-Artwork.zip) 包含各造型的 PNG 图集、关键帧、透明 WebP 和 `atlas/index.json`。反向过渡通过倒放同一段实现。 |
 | 检查文件 | [SHA256SUMS.txt](https://github.com/MBJinX/DeskPet/releases/latest/download/SHA256SUMS.txt) 列出四个 ZIP 的 SHA-256。Windows 可在下载目录执行 `Get-FileHash .\DeskPet-Windows-x64.zip`。 |
 
 Windows 版未做发行签名，Mac 版使用本机临时签名，未经 Apple 公证。设备限制运行时可选离线试玩。GitHub 的 **Code → Download ZIP** 和 **Source code** 是开发源码，桌宠安装包在 [Releases](https://github.com/MBJinX/DeskPet/releases/latest)。
 
-## 27.0.0 · 一起坐在窗边
+## 27.1.2 · 起身与落座
+
+从盘腿、抱膝、侧坐或窗沿起身时，袖口跟着手腕走，裤腿随膝盖弯曲，鞋和辫子各自移动。修复了站起来时像有一条线从下往上刷过衣服的问题。
+
+每套造型的 5 个姿势现在都能两两直接切换。抱膝时可以松开手直接站起来，也可以把双腿挪到一侧，或撑住窗沿坐上去。大头方块保留并脚坐。8 套造型共有 80 段双向过渡。
+
+动作中途改点别的动作，她会从当前画面收势。每一帧都只显示一张原画，避免衣服、辫子和道具叠出重影。举炮、腾空时需要多一点时间放下道具或落地。坐到一半改点站立，她会从当前姿势折返。连续改选时按最后一次选择衔接。
 
 让 Jinx 待在桌面一角，她会自己换姿势、做小动作。白天她有时会画画、玩纸飞机，深夜更容易选到看书、抱毯子这样安静的动作。想多看某一段，可以在动作面板点播或收藏。
 
