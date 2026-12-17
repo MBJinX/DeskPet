@@ -16,7 +16,7 @@ using PointI=System.Drawing.Point;
 using WImage=System.Windows.Controls.Image;
 [assembly:AssemblyTitle("金克丝与 Clove")]
 [assembly:AssemblyProduct("金克丝与 Clove · 像素桌宠")]
-[assembly:AssemblyVersion("23.0.1.0")]
+[assembly:AssemblyVersion("27.0.0.0")]
 namespace PixelJinx {
     static class Program {
         public static readonly bool Testing=Environment.GetCommandLineArgs().Skip(1).Contains("--check");
@@ -54,6 +54,8 @@ namespace PixelJinx {
         readonly Random random=new Random();
         readonly Reactions reactions=new Reactions();
         readonly IdleScenes idle;
+        readonly QuietTime quiet=new QuietTime();
+        long nextProbe;
         readonly Timing exposure=new Timing();
         int tempo=1;
         void FinishMood(){
@@ -76,11 +78,12 @@ namespace PixelJinx {
         Costume costume;
         Queue<Step> todo=new Queue<Step>();
         Clip C {get{return now.Id==Step.Exchange?costume.Effect:skin.clips[now.Id];}}
-        string Rest {get{return costume!=null?skin.home:todo.Count>0?todo.Last().Id:skin.End(now);}}
+        string Rest {get{return visit!=null?visit.Pose:drop!=null?drop.Restore:
+            costume!=null?skin.home:todo.Count>0?todo.Last().Id:skin.End(now);}}
         string sheetKey;
         BitmapSource sheet;
         IntPtr window;
-        long started,ambientAt,poseAt,nextLookAt=180000,lastCheck,clickAt,downAt;
+        long started,ambientAt,poseAt,nextLookAt=180000,lastCheck=-700,clickAt,downAt;
         string restingPose;
         int touchedFrame;
         string touchedKey;
@@ -99,6 +102,7 @@ namespace PixelJinx {
             idle=new IdleScenes(random);
             using(var s=new StreamReader(Open("index.json")))
                 book=new JavaScriptSerializer{MaxJsonLength=64*1024*1024}.Deserialize<Book>(s.ReadToEnd());
+            PrepareVisits();
             if(String.IsNullOrEmpty(pref.Look)||!book.skins.TryGetValue(pref.Look,out skin)){
                 pref.Look=book.Looks()[0];skin=book.skins[pref.Look];
             }
@@ -132,6 +136,7 @@ namespace PixelJinx {
         IntPtr Hook(IntPtr h,int msg,IntPtr w,IntPtr l,ref bool done){
             if(msg==0x21){done=true;return new IntPtr(3);}
             if(msg==0x7e||msg==0x2e0||msg==0x1a)Dispatcher.BeginInvoke(new Action(delegate{
+                if(msg==0x7e)StopEffects();
                 if(!dragging){
                     Desktop.Clamp(pref);CheckPerch(true);ResetWalk(oldFrame);
                 }
@@ -209,7 +214,7 @@ namespace PixelJinx {
             }
         }
         void MoveWalk(int index){
-            if(dragging||C.Flies)return;
+            if(visit!=null||drop!=null||dragging||C.Flies)return;
             if(C.path!=null){
                 int size=pref.Size;
                 double scale=size/(double)book.size;
@@ -249,19 +254,21 @@ namespace PixelJinx {
             }
             return C.from=="ledge"&&C.to=="ledge"?53:0;
         }
-        void Draw(int i){
+        void Draw(int i,bool glance=false){
+            string file=glance?QuietTime.Sheet(pref.Look,now.Id):C.file;
+            int columns=glance?8:C.cols;
             bool flip=C.Mirror(i,pref.X-pref.Size/2-walkArea.Left,walkArea.Width-pref.Size);
             int platform=ShelfWidth(i);
-            if(i!=oldFrame||sheetKey!=C.file||mirrored!=flip||platform!=shelf){
-                if(sheetKey!=C.file){
-                    using(var stream=Open(C.file)){
+            if(i!=oldFrame||sheetKey!=file||mirrored!=flip||platform!=shelf){
+                if(sheetKey!=file){
+                    using(var stream=Open(file)){
                         var p=new PngBitmapDecoder(stream,BitmapCreateOptions.PreservePixelFormat,BitmapCacheOption.OnLoad).Frames[0];
                         var source=new FormatConvertedBitmap(p,PixelFormats.Pbgra32,null,0);
-                        source.Freeze();sheet=source;sheetKey=C.file;
+                        source.Freeze();sheet=source;sheetKey=file;
                     }
                 }
-                int k=now.Back?C.frames-1-i:i;
-                sheet.CopyPixels(new Int32Rect(k%C.cols*160,k/C.cols*160,160,160),buffer,640,0);
+                int k=now.Back&&!glance?C.frames-1-i:i;
+                sheet.CopyPixels(new Int32Rect(k%columns*160,k/columns*160,160,160),buffer,640,0);
                 mirrored=flip;
                 if(flip)for(int row=0;row<160;row++)Array.Reverse(buffer,row*160,160);
                 shelf=platform;
@@ -277,6 +284,7 @@ namespace PixelJinx {
             }
             MoveWalk(i);
             Place();
+            DriftBubbles(i);
         }
         void SyncClock(){
             bool frozen=manualHidden||fullscreen||paused;
@@ -287,10 +295,12 @@ namespace PixelJinx {
         void Delay(){ambientAt=clock.ElapsedMilliseconds+idle.Interval(pref.Pace,false);}
         void DelayPose(){poseAt=clock.ElapsedMilliseconds+idle.Interval(pref.Pace,true);}
         void Reschedule(){
-            if(!pref.Auto)InterruptScene();
+            if(!pref.Auto){StopLook();StopVisit();InterruptScene();}
             Delay();DelayPose();pref.Save();
         }
         void Begin(Step s){
+            quiet.ResetLook();
+            ClearBubbles();
             if(now!=null&&now.Id==Step.Exchange){
                 pref.Look=costume.Effect.target;
                 skin=book.skins[pref.Look];pref.Pose=skin.home;
@@ -313,6 +323,34 @@ namespace PixelJinx {
                 }
             }
             ResetWalk(-1);
+        }
+        void StopLook(){
+            bool looking=quiet.Looking;
+            quiet.ResetLook();
+            if(looking)Draw(0);
+        }
+        bool QuietTick(long ms,PointI? cursor=null){
+            if(!Available||!pref.Auto||library!=null||taps!=0||C.kind!="pose"||todo.Count!=0){
+                StopLook();return false;
+            }
+            if(pref.Muted.Contains("mood"))StopLook();
+            else if((!Program.Testing||cursor.HasValue)&&(quiet.Looking||ms>=nextProbe)){
+                // Poll sparingly, and never hook, capture or move the pointer.
+                int dx=0,dy=0;
+                if(!quiet.Looking){
+                    nextProbe=ms+35;
+                    var p=cursor??Forms.Cursor.Position;
+                    dx=p.X-pref.X;dy=p.Y-oy-pref.Size/2;
+                }
+                int glance=quiet.Observe(ms,dx,dy,pref.Size);
+                if(glance>=0){Draw(glance,true);return true;}
+            }
+            if(ms<quiet.NapAt)return false;
+            string id=QuietTime.Nap(skin,now.Id,pref);
+            if(id==null)return false;
+            quiet.Slept(ms,random);DelayPose();
+            QueueScene(skin.Route(now.Id,id,now.Id));
+            return true;
         }
         void StartScene(long ms){
             if(pref.AutoPose&&ms>=poseAt){
@@ -350,6 +388,8 @@ namespace PixelJinx {
         }
         void Play(string id,string returnTo=null){
             if(costume!=null||String.IsNullOrEmpty(id)||!skin.clips.ContainsKey(id))return;
+            quiet.Touch(clock.ElapsedMilliseconds);
+            StopEffects();
             InterruptScene();
             FinishMood();
             var pick=skin.clips[id];
@@ -372,6 +412,8 @@ namespace PixelJinx {
         }
         void Down(object sender,MouseButtonEventArgs e){
             if(pref.Pass||costume!=null)return;
+            quiet.Touch(clock.ElapsedMilliseconds);
+            StopEffects();
             if((Keyboard.Modifiers&ModifierKeys.Shift)!=0){
                 string next=book.NextLook(pref.Look);
                 if(next!=null){ChangeSkin(next);e.Handled=true;return;}
@@ -399,6 +441,7 @@ namespace PixelJinx {
         }
         void Up(object sender,MouseButtonEventArgs e){
             if(!pressed)return;bool moved=dragging;pressed=dragging=false;ReleaseMouseCapture();
+            quiet.Touch(clock.ElapsedMilliseconds);
             if(moved){FinishDrag();}
             else if(wall.ElapsedMilliseconds-downAt>=550&&skin.Choices(Rest,Choice.Food).Length>0){
                 Quick(Choice.Food,Rest);
@@ -412,6 +455,7 @@ namespace PixelJinx {
         }
         void Unseat(){
             if(perch==null)return;
+            StopEffects();
             string home=FreePose;
             perch=null;automatic=false;pref.Pose=home;Delay();
             if(costume!=null)return;
@@ -424,18 +468,23 @@ namespace PixelJinx {
         void CheckPerch(bool force=false){
             if(perch==null||dragging||pressed||costume!=null||C.Flies||C.path!=null)return;
             long t=wall.ElapsedMilliseconds;
-            if(!force&&(t-lastPerch<300||perch.Floor))return;
+            if(!force&&(t-lastPerch<(visit!=null&&visit.Still?80:300)||perch.Floor))return;
             lastPerch=t;
             var area=Desktop.Work(pref.X,pref.Y);
             Perch found;
             if(perch.Floor){
                 found=Perch.Bottom(area,pref.Size,pref.X,pref.Y,area.Bottom);
             }else{
-                found=Perch.Find(Desktop.Surfaces(window),area,pref.Size,pref.X,pref.Y,0,perch);
+                var surfaces=Desktop.Surfaces(window);
+                found=Perch.Find(surfaces,area,pref.Size,pref.X,pref.Y,0,perch);
+                // A covered but still present window only releases the perch.
+                if(found==null&&Available&&skin.clips.ContainsKey("parachute")&&
+                   !surfaces.Any(s=>s.Handle==perch.Host)){BeginFall();return;}
             }
             if(found==null){Unseat();return;}
             perch.MinLeft=found.MinLeft;perch.MaxLeft=found.MaxLeft;
             if(pref.X==found.CenterX&&pref.Y==found.CenterY)return;
+            if(!quiet.Looking)quiet.ResetLook();
             pref.X=found.CenterX;pref.Y=found.CenterY;
             ResetWalk(oldFrame);Place(true);
         }
@@ -490,14 +539,19 @@ namespace PixelJinx {
             long ms=clock.ElapsedMilliseconds;
             if(!manualHidden&&wall.ElapsedMilliseconds-lastCheck>680){
                 lastCheck=wall.ElapsedMilliseconds;
-                bool cover=pref.HideForGames&&!dragging&&Desktop.Fullscreen(Forms.Screen.FromPoint(new PointI(pref.X,pref.Y)).Bounds);
+                screenBusy=!Program.Testing&&Desktop.Fullscreen(Forms.Screen.FromPoint(new PointI(pref.X,pref.Y)).Bounds);
+                if(screenBusy)StopEffects();
+                bool cover=pref.HideForGames&&!dragging&&screenBusy;
                 if(cover!=fullscreen){fullscreen=cover;if(cover)Hide();else{Show();Place(true);Delay();}}
             }
             SyncClock();
             if(manualHidden||fullscreen)return;
             CheckPerch();
             if(paused)return;
+            if(drop!=null){FallTick(ms);return;}
             if(!pressed&&taps>0&&ms>=clickAt)React();
+            if(!quiet.Looking&&VisitorTick(ms))return;
+            if(QuietTick(ms))return;
             if(!pressed&&taps==0&&pref.Auto&&C.kind=="pose"&&
                 (ms>=ambientAt||(pref.AutoPose&&ms>=poseAt))){
                 StartScene(ms);
@@ -512,6 +566,8 @@ namespace PixelJinx {
         }
         public void Recover(){
             if(now==null)return;
+            quiet.Touch(clock.ElapsedMilliseconds);
+            StopEffects();
             string resetPose=perch!=null?FreePose:Rest;
             automatic=false;perch=null;
             manualHidden=fullscreen=pref.Pass=false;SyncClock();Desktop.PetStyle(window,false);ResetPosition();
@@ -523,6 +579,7 @@ namespace PixelJinx {
         }
         void ChangeSkin(string key){
             if(pressed||dragging||costume!=null||pref.Look==key||!book.skins.ContainsKey(key))return;
+            StopEffects();
             InterruptScene();
             FinishMood();
             string pose=Rest;
@@ -542,15 +599,18 @@ namespace PixelJinx {
             Draw(0);Place(true);pref.Save();if(library!=null)library.Reload();
         }
         void SwitchPause(){
+            StopEffects();
             paused=!paused;SyncClock();if(!paused)Delay();
             if(library!=null)library.RefreshSettings();
         }
         void SwitchHidden(){
+            StopEffects();
             manualHidden=!manualHidden;
             if(manualHidden)Hide();else if(!fullscreen){Show();Place(true);Delay();}
             SyncClock();
         }
         void ResizePet(int size){
+            StopEffects();
             pref.Y+=(pref.Size-size)*52/160;pref.Size=size;
             Desktop.Clamp(pref);CheckPerch(true);ResetWalk(oldFrame);
             if(C.Flies&&oldFrame>=0)Draw(oldFrame);
@@ -558,6 +618,8 @@ namespace PixelJinx {
         }
         public void ShowControls(){
             if(now==null)return;
+            quiet.Touch(clock.ElapsedMilliseconds);
+            StopEffects();
             taps=0;
             if(library!=null&&library.View.IsVisible&&library.View.WindowState!=WindowState.Minimized){
                 library.View.Close();return;

@@ -50,6 +50,9 @@ def main():
         py('engine/build.py', '--jobs', str(max(1, args.jobs)))
     elif not (APP / 'atlas/index.json').is_file():
         parser.error('No complete atlas. Run again without --reuse.')
+    elif not (APP / 'glances/classic-stand.png').is_file():
+        # Reusing a pre-v27 set of pose sheets is sufficient for the glances.
+        py('engine/glances.py')
     py('verify.py')
     if args.target == 'assets':
         return
@@ -72,6 +75,7 @@ def main():
         archive('DeskPet-Offline.zip', files)
     elif args.target == 'art':
         files = []
+        files.extend((p, p.relative_to(APP)) for p in sorted((APP/'glances').glob('*.png')))
         for folder, suffix in [('keys', 'png'), ('webp', 'webp'), ('atlas', 'png')]:
             files.extend((p, p.relative_to(APP)) for p in sorted((APP/folder).glob('*/*.'+suffix)))
         files.append((APP/'atlas/index.json', 'atlas/index.json'))

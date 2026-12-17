@@ -22,10 +22,14 @@ ASSETS="$PRODUCT/Contents/Resources"
 mkdir -p "$PRODUCT/Contents/MacOS" "$ASSETS" "$STAGE/JinxPet.iconset"
 cp "$SOURCE/Info.plist" "$PRODUCT/Contents/"
 ditto --norsrc --noextattr "$ATLAS" "$ASSETS/atlas"
+mkdir -p "$ASSETS/visits"
+cp "$SOURCE"/../visits/{visits.json,*.png} "$ASSETS/visits/"
+mkdir -p "$ASSETS/glances"
+cp "$SOURCE"/../glances/*.png "$ASSETS/glances/"
 cp "$SOURCE"/../view/sfx/swirl*.wav "$ASSETS/"
 # Local artwork iterations can reuse a verified build of the same sources.
 # Both the bundled resources and all previews are always rebuilt and checked.
-SWIFT_SOURCES=("$SOURCE"/{Activity,Atlas,ActionPanel,Pet,main}.swift)
+SWIFT_SOURCES=("$SOURCE"/{Activity,Atlas,Visits,ActionPanel,Pet,main}.swift)
 CACHED=""
 if [[ "${JINX_REUSE_COMPILER_OUTPUT:-0}" == 1 ]]; then
     KEY="$({ xcrun swiftc -version; xcrun --show-sdk-version; shasum -a 256 "$SOURCE/build.sh" "${SWIFT_SOURCES[@]}"; } | shasum -a 256 | cut -d' ' -f1)"

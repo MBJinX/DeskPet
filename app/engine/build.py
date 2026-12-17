@@ -224,5 +224,8 @@ def main():
         if 'standing' in args.modules:
             import standing
             assert poses['classic','stand']==digest(standing.rig().render('stand',0))
+        if poses:
+            import glances
+            glances.export(root, res['skins'])
 if __name__=='__main__':
     main()

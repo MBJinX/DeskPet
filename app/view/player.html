@@ -72,17 +72,6 @@ aside{padding:14px}.squares{gap:6px}.tile{font-size:12px;height:62px}.top{paddin
 
 .top{padding-block:10px}
 #sprite,#shade{transition:opacity .16s}
-#toys{display:flex;gap:8px;justify-content:space-between;margin:18px 0 0}
-#toys button{flex:1;justify-content:center;gap:7px;border-radius:9px;border:2px solid var(--ink);height:44px;background:#fffdf8;box-shadow:2px 3px var(--ink);font-size:14px}
-#toys button:hover,#toys button[aria-pressed=true]{background:#ffdf97;color:var(--ink)}
-#toys button:nth-child(1){background:#ffd4e5}
-#toys button:nth-child(2){background:#cbf4ec}
-#toys img{height:20px}
-#toys button:active{box-shadow:1px 1px var(--ink);transform:translate(1px,2px)}
-#arcade{position:absolute;inset:0;z-index:4;touch-action:none;cursor:pointer;width:100%;height:100%;outline-offset:-3px}
-#gameText{position:absolute;z-index:5;top:4%;left:50%;transform:translateX(-50%);background:#fffdf8;padding:6px 11px;border:2px solid var(--ink);border-radius:7px;font-size:13px;font-weight:720;white-space:nowrap;pointer-events:none;box-shadow:0 2px var(--ink)}
-#gameText:empty{display:none}
-#stage:has(#arcade:not([hidden])) #sprite{pointer-events:none}
 .hint{margin-top:14px}
 .filters,.pages{display:flex;align-items:center;gap:6px}
 .filters{margin-top:13px;justify-content:space-between}
@@ -98,10 +87,10 @@ aside{padding:14px}.squares{gap:6px}.tile{font-size:12px;height:62px}.top{paddin
 .tile span{max-width:100%;line-height:16px}
 .tile.long span{font-size:11px}
 #actions .tile img{height:calc(100% - 18px)}
-@media(max-width:1050px){#toys button{font-size:13px;gap:4px}.filters button,.filters select{font-size:12px;padding:0 4px}#actions{min-height:198px}.tile.long span{font-size:10px}}
+@media(max-width:1050px){.filters button,.filters select{font-size:12px;padding:0 4px}#actions{min-height:198px}.tile.long span{font-size:10px}}
 @media(max-width:880px){#actions{min-height:252px}}
-@media(max-width:580px){#toys{gap:6px;margin-top:14px}#toys button{height:37px;gap:3px;font-size:12px;white-space:nowrap}#toys img,#toys svg{width:14px;height:14px}.hint{font-size:11px;letter-spacing:0}.tile.long span{font-size:10px}#actions{min-height:228px}.filters{gap:4px}.filters select{max-width:84px}#gameText{font-size:11px;padding:3px 6px;top:2.5%}}
-@media(max-width:355px){#toys img,#toys svg{display:none}.filters button,.filters select{font-size:11px}.tile.long span{font-size:9px}.tile{font-size:10px}#toys button{font-size:11px}}
+@media(max-width:580px){.hint{font-size:11px;letter-spacing:0}.tile.long span{font-size:10px}#actions{min-height:228px}.filters{gap:4px}.filters select{max-width:84px}}
+@media(max-width:355px){.filters button,.filters select{font-size:11px}.tile.long span{font-size:9px}.tile{font-size:10px}}
 
 [hidden]{display:none!important}
 .actionsTools{display:flex;gap:17px;align-items:center}
@@ -147,7 +136,7 @@ aside{padding:14px}.squares{gap:6px}.tile{font-size:12px;height:62px}.top{paddin
 .moves h2{font-size:16px}
 body.changing #sprite{cursor:wait}
 [aria-busy=true] #actions{opacity:.65}
-#toys button{white-space:nowrap}
+
 .top .stamp{letter-spacing:.2px}
 @media(max-width:1020px){.top .stamp{display:none}#current{font-size:15px}.now{gap:6px}.swapChoice{padding:0 7px;height:41px;font-size:13px}}
 @media(max-width:880px){header{flex-wrap:wrap}.brand{flex:0 0 auto}.look{font-size:13px}#looks{gap:7px}.swapChoice{height:40px}.swapChoice span{display:none}.group{margin-top:0}.brand h1{font-size:21px}.eyebrow{font-size:9px}}
@@ -181,17 +170,10 @@ body.changing #sprite{cursor:wait}
 @media(max-width:640px){#poses{gap:5px}#poses .tile{font-size:11px}#poses .tile img{width:min(96%,48px);height:auto}#actions .tile.long span{font-size:10px}}
 @media(max-width:400px){#looks .look{font-size:12px;gap:2px}#looks .look img{width:25px;height:25px}#tour{padding-inline:6px}#tour svg{display:none}.brand h1{font-size:19px}.heart{width:36px;height:34px}.eyebrow{letter-spacing:.3px;font-size:8px}#stage[data-scene=grid] #holiday{display:none}#pCount{font-size:11px}}
 @media(max-width:365px){.eyebrow{font-size:7px;max-width:169px;white-space:nowrap;overflow:hidden}.brand{gap:6px}.brand h1{font-size:18px}#tour{top:17px}}
-#stage.racing #sprite,#stage.racing #shade{visibility:hidden}
-#stage.racing #gameText{top:3%;left:auto;right:4%;transform:none;border-color:#2e2447;background:#fffce8}
-#toys [data-game=rush]{background:#ffe9a7}
-#toys [data-game=rush][aria-pressed=true]{background:#60468b;color:white}
-@media(max-width:1100px) and (min-width:881px){#toys button{padding-inline:3px;font-size:12px;gap:2px}}
-@media(max-width:575px){#toys button{padding-inline:2px}#toys button img,#toys button svg{display:none}#toys{gap:5px}}
-@media(max-width:360px){#toys button{font-size:10px}#stage.racing #gameText{font-size:10px}}
 #lights{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 #launch{position:absolute;left:2.8%;bottom:4.8%;z-index:3;gap:6px;padding:7px 12px;font-weight:700;color:var(--ink);background:#fff7d9;border:2px solid var(--ink);border-radius:9px;box-shadow:2px 3px var(--ink);font-size:13px}
 #launch.opposite{left:auto;right:2.8%}#launch:hover{background:#ffe579}#launch[aria-pressed=true]{background:#ffdaed}#launch kbd{font:700 11px var(--mono);background:#ffd0d2;border-radius:4px;padding:2px 4px}
-#launch svg{width:17px;height:17px}#launch[hidden],#stage:has(#arcade:not([hidden])) #launch{display:none}
+#launch svg{width:17px;height:17px}#launch[hidden]{display:none}
 #stage.inFlight #shade,#stage.inFlight #sprite{visibility:hidden}
 #comet,#flight{position:fixed;left:0;top:0;pointer-events:none!important;z-index:100}#flight{width:100vw;height:100vh;z-index:99}
 @media(max-width:660px){#launch{font-size:11px;padding:4px 6px;gap:4px;left:2.5%;bottom:5%;border-radius:6px}#launch kbd{display:none}#launch svg{width:13px;height:13px}}
@@ -200,15 +182,15 @@ body.changing #sprite{cursor:wait}
 #stage.onSill #shade{visibility:hidden}
 .freeRow{display:flex;align-items:center;gap:12px;justify-content:space-between;padding:9px 15px;border-top:1px solid #e7e0eb;background:#f8f6ff}
 #life,#newBeat{gap:7px;font-size:13px;white-space:nowrap}
-#life i{display:block;position:relative;width:34px;height:18px;border:2px solid var(--ink);border-radius:12px;background:#e6e0ef}
-#life i::before{content:"";display:block;position:absolute;width:10px;height:10px;top:2px;left:3px;border-radius:50%;background:var(--ink);transition:transform .18s}
-#life[aria-pressed=true] i{background:#75edc5}#life[aria-pressed=true] i::before{transform:translateX(14px)}
+:is(#life,#visitToggle) i{display:block;position:relative;width:34px;height:18px;border:2px solid var(--ink);border-radius:12px;background:#e6e0ef}
+:is(#life,#visitToggle) i::before{content:"";display:block;position:absolute;width:10px;height:10px;top:2px;left:3px;border-radius:50%;background:var(--ink);transition:transform .18s}
+:is(#life,#visitToggle)[aria-pressed=true] i{background:#75edc5}:is(#life,#visitToggle)[aria-pressed=true] i::before{transform:translateX(14px)}
 #beat{font-size:13px;font-weight:590;color:#6e6387;flex:1;min-width:0;text-align:center;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 .inBeat{color:#a2245a;background:#ffe1eb;padding:3px 5px;border-radius:6px;font-weight:750}
 .shortBeat{display:none}#newBeat{color:#6b3c6a;gap:5px;padding:4px 7px;border-radius:6px;background:#eee8fa}
 #newBeat:hover{background:#eadcff}#newBeat:disabled{opacity:.43;cursor:default}#newBeat svg{width:15px;height:15px}
 @media(max-width:1090px) and (min-width:881px),(max-width:602px){.shortBeat{display:inline}.longBeat{display:none}#life,#beat,#newBeat{font-size:12px}.freeRow{padding:8px 10px;gap:6px}}
-@media(max-width:430px){#life i{width:28px;height:16px}#life i::before{width:8px;height:8px}#life[aria-pressed=true] i::before{transform:translateX(10px)}#life,#newBeat{gap:4px}#beat{font-size:11px}}
+@media(max-width:430px){:is(#life,#visitToggle) i{width:28px;height:16px}:is(#life,#visitToggle) i::before{width:8px;height:8px}:is(#life,#visitToggle)[aria-pressed=true] i::before{transform:translateX(10px)}#life,#newBeat{gap:4px}#beat{font-size:11px}}
 @media(max-width:350px){#newBeat svg{display:none}.freeRow{padding:8px 7px}}
 #moods{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;padding:10px 15px 12px;background:var(--paper);border-top:1px solid #e8dfeb}
 #moods button{color:var(--ink);font-size:14px;gap:10px;min-width:0;justify-content:center;font-weight:720;white-space:nowrap;position:relative;line-height:1.05;box-shadow:0 2px var(--ink);border:1.8px solid var(--ink);border-radius:9px;height:42px;background:#d8f4ff}
@@ -249,7 +231,7 @@ header{display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:
 #looks:has(#wardrobe[disabled]) #wardrobe svg{animation:wheel 1s linear infinite}
 #stage .resident{position:absolute;top:4%;left:3%;pointer-events:none;display:flex;gap:6px;align-items:center;font-size:12px;font-weight:760;color:var(--ink);padding:4px 9px 4px 7px;border:1.5px solid var(--ink);background:var(--tint);border-radius:7px;box-shadow:1px 2px var(--ink)}
 .resident::before{content:'';height:6px;width:6px;background:var(--accent);border-radius:1px}
-#stage:is(.racing,.inFlight,[data-scene=grid],.onSill) .resident,#stage:has(#arcade:not([hidden])) .resident,.changing .resident{display:none}
+#stage:is(.visiting,.inFlight,[data-scene=grid],.onSill) .resident,.changing .resident{display:none}
 #loadError{position:absolute;left:50%;top:48%;transform:translate(-50%,-50%);background:#fffdf6;border:2px solid var(--ink);box-shadow:3px 3px var(--ink);color:var(--ink);font-weight:650;border-radius:12px;padding:14px;min-width:min(86%,380px);font-size:14px;z-index:10;text-align:center}
 #loadError button{border:1.5px solid var(--ink);background:var(--active);margin:11px auto 0;border-radius:6px;padding:5px 13px}
 #stage[data-waiting=true]::before{content:"";position:absolute;inset:0;z-index:9;pointer-events:none;box-shadow:inset 0 -3px var(--accent)}
@@ -276,7 +258,7 @@ header{display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:
 @media(min-width:881px) and (max-height:930px){
  main{margin-top:13px}header{margin-bottom:15px}.top{padding-block:8px}
  .controls{padding-block:9px 12px}#moods{padding-block:8px 10px}
- #toys{margin-top:13px}.hint{margin-top:10px;font-size:12px}
+ .hint{margin-top:10px;font-size:12px}
 }
 @media(min-width:881px) and (max-width:1110px){
  header{gap:13px}.brand{gap:7px}.brand h1{font-size:25px}.brand .heart{width:34px;height:32px}.eyebrow{font-size:8px;letter-spacing:.2px}
@@ -363,6 +345,7 @@ header{display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:
  #transport{border-top:0;border-radius:0 0 12px 12px}
  #transport .controls{border-top:0}
 }
+@@VISIT_CSS@@
 </style>
 </head>
 <body>
@@ -381,7 +364,7 @@ header{display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:
 </defs></svg>
 <main>
 <header>
-<div class="brand"><img class="heart" alt="" src="@@HEART@@"><div><h1>桌边日常</h1><div class="eyebrow">JINX + CLOVE &nbsp; / &nbsp; VOL. 22</div></div></div>
+<div class="brand"><img class="heart" alt="" src="@@HEART@@"><div><h1>桌边日常</h1><div class="eyebrow">JINX + CLOVE &nbsp; / &nbsp; VOL. 27</div></div></div>
 <div id="looks">
 <div id="characters" role="group" aria-label="角色与造型"></div>
 <div class="switches"><button id="tour" title="每位表演一次，最后回到原来的角色与姿势" aria-pressed="false"><svg><use href="#play"/></svg><span>全员连看</span></button></div>
@@ -403,12 +386,12 @@ header{display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:
 <canvas id="lights" width="320" height="208" hidden aria-hidden="true"></canvas>
 <canvas id="wishes" hidden aria-hidden="true" width="320" height="208"></canvas>
 <canvas id="sprite" width="160" height="160" role="button" aria-label="点金克丝的头或辫子，也可以拖到舞台两边坐下" tabindex="0"></canvas>
-<canvas id="arcade" width="320" height="208" hidden tabindex="0" aria-label="小游戏区域"></canvas>
+<canvas id="glance" width="160" height="160" hidden aria-hidden="true"></canvas>
+<canvas id="visitors" width="320" height="208" hidden aria-hidden="true"></canvas>
 <button id="launch" type="button" aria-pressed="false" title="环游窗口 (F)"><svg viewBox="0 0 24 24"><path d="M7 13C10 6 15 3 21 3c0 6-3 11-10 14zM9 9H5l-3 4h5m8 2v4l-4 3v-5M3 21l3-3"/><circle cx="15" cy="9" r="1.7"/></svg><span>火箭巡游</span><kbd>F</kbd></button>
 <div class="resident" aria-hidden="true"></div>
 <div id="loadError" hidden role="alert">没有读到动画文件。请将 preview-data 文件夹放在此网页旁边。<button type="button">重新加载</button></div>
 <div id="seatHint" hidden>松手坐在这里</div>
-<div id="gameText" role="status"></div>
 
 </div>
 </div>
@@ -426,22 +409,25 @@ header{display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:
 <div class="saves"><button class="link" id="saveFrame" title="保存当前透明 PNG"><svg><use href="#camera"/></svg>存单帧</button>
 <button class="link" id="saveClip" title="保存当前选择的透明 WebP"><svg><use href="#save"/></svg><span>存动图</span></button></div>
 </div></div>
-<div id="moods" role="group" aria-label="当前姿势的小心情">
+<div id="moods" role="group" aria-label="日常互动">
+<button id="feed" title="喂一份点心，吃完回到原来的姿势"><img alt="" src="@@HEART@@">喂点心</button>
 <button type="button" data-mood="tilt" title="歪头看你，随机停留约 1.1 至 6 秒"><img alt="">歪头看你</button>
 <button type="button" data-mood="cheeks" title="她托腮时，试试点一下她的脸"><img alt="">双手托腮</button>
 <button type="button" data-mood="beaming" title="捧脸微笑，随机停留约 1.7 至 4.3 秒"><img alt="">捧脸微笑</button>
+<button id="surprise" title="当前姿势的趣味动作，不重复抽取"><svg><use href="#shuffle"/></svg>来个惊喜</button>
 </div>
 <div class="freeRow"><button type="button" id="life" aria-pressed="true"><i aria-hidden="true"></i>自由活动</button>
 <span id="beat"></span><button type="button" id="newBeat" title="当前动作结束后，随机换一组"><svg><use href="#shuffle"/></svg>换一组</button></div>
+<div class="freeRow" id="visitsRow">
+  <button type="button" id="visitToggle" aria-pressed="true" title="开启自由活动时，朋友偶尔会来串门"><i aria-hidden="true"></i>偶尔串门</button>
+  <div id="invite">
+    <label><img alt=""><select id="visitFriend" aria-label="选择来串门的朋友"></select></label>
+    <button id="visitNow" type="button" aria-pressed="false">请朋友来</button>
+  </div>
 </div>
 </div>
-<div id="toys">
-<button id="feed" title="喂一份点心，吃完回到原来的姿势"><img alt="" src="@@HEART@@">喂点心</button>
-<button id="surprise" title="当前姿势的趣味动作，不重复抽取"><svg><use href="#shuffle"/></svg>来个惊喜</button>
-<button data-game="rush" title="小车进入色带时，轻点画面或按空格。大头版会用爱心接车。" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M2 17V8h11v9M13 11l5 0 3 3v3m-19 0h20M1 4h8M3 12h4"/><circle cx="6" cy="19" r="2.4"/><circle cx="18" cy="19" r="2.4"/></svg><span>躲小车</span></button>
-<button data-game="cups" aria-pressed="false" title="记住糖果在哪个杯子下，洗牌后点击"><svg><path d="M7 5h10l3 14H4zM2 20h20M9 10l3 3 3-3"/></svg><span>猜糖果</span></button>
-<button data-game="stars" aria-pressed="false" title="点亮 6 颗划过的星星"><img alt="" src="@@STAR@@"><span>追星星</span></button>
-</div><div class="hint"><svg><use href="#click"/></svg><span>按 1 扛起小鲨鱼，按 2 玩糖果转轮，按 3 追发条猴。按 V 换装。</span></div>
+</div>
+<div class="hint"><svg><use href="#click"/></svg><span>按 1 扛起小鲨鱼，按 2 玩糖果转轮，按 3 追发条猴。按 V 换装。</span></div>
 </section>
 <aside class="sheet">
 <div class="title"><h2><img class="sigil" src="@@STAR@@" alt="">姿势</h2><span class="number" id="pCount"></span></div>
@@ -467,7 +453,7 @@ const DATA=@@DATA@@, ASSETS=@@ASSETS@@, BG={day:'@@DAY@@',night:'@@NIGHT@@'};
 const $=s=>document.querySelector(s), canvas=$('#sprite'),ctx=canvas.getContext('2d'),stage=$('#stage');
 ctx.imageSmoothingEnabled=false;
 const listing=Object.fromEntries(Object.entries(DATA.skins).map(([k,v])=>[k,Object.keys(v.clips).filter(id=>v.clips[id].kind==='action')]));
-const decks=new Map(),lastPick=new Map();let page=0,mode='pose',selectedPose='stand',game=null;
+const decks=new Map(),lastPick=new Map();let page=0,mode='pose',selectedPose='stand';
 const playable=k=>!clips[k].air&&!clips[k].travelX&&!clips[k].travelY&&(clips[k].group!=='走动'||k==='turn');
 const storeKey='daily-jinx-room-3.favorites';
 let liked=new Set();
@@ -543,10 +529,10 @@ $('#feed').onclick=feed;$('#surprise').onclick=()=>request(surprise(),false,true
 const cache=new Map();
 let name,skin,clips,cur,queue=[],frame=-1,elapsed=0,paused=false,rate=1,returnPose=null,autoplay=false,autoIndex=0,goal,shift=0,drag,walk0=0,walk1=0,clicks=0,clickTimer;
 const to=()=>cur.rev?clips[cur.id].from:clips[cur.id].to;
-function route(start,end){
+function route(start,end,catalog=clips){
  const q=[[start,[]]],seen=new Set([start]);
  while(q.length){let [s,path]=q.shift();if(s===end)return path;
-  for(const [id,c] of Object.entries(clips)){
+  for(const [id,c] of Object.entries(catalog)){
    if(c.kind!=='transition'||c.to!==s&&c.from!==s)continue;
    const rev=c.to===s,d=rev?c.from:c.to;
    if(!seen.has(d)){seen.add(d);q.push([d,path.concat({id,rev})])}
@@ -671,7 +657,7 @@ function advanceTour(){
 buttonTour.onclick=()=>{
  if(tour){stopTour();if(!costume)request(selectedPose);return}
  if(costume||drag)return;
- stopReel();endGame();restLife();auto(false);clearTimeout(clickTimer);clicks=0;
+ stopReel();visits.stop();restLife();auto(false);clearTimeout(clickTimer);clicks=0;
  tour={count:0,useSwap:false,pose:selectedPose,dx:shift,dy:height,pinned:edgePin};
  left(0,0);walk0=walk1=depth0=depth1=0;advanceTour();
 };
@@ -748,7 +734,7 @@ reelButton.onclick=()=>{
  if(costume||drag)return;
  stopTour();
  if(reel){exitReel();return}
- endGame();restLife();auto(false);clearTimeout(clickTimer);clicks=0;
+ visits.stop();restLife();auto(false);clearTimeout(clickTimer);clicks=0;
  const order=reels[name],first=name==='chunky'?order.findIndex(id=>clips[id].from===selectedPose):0;
  reel={index:0,pose:selectedPose,dx:shift,dy:height,steps:order.slice(first).concat(order.slice(0,first))};
  if(name!=='chunky')left(0,0);
@@ -781,18 +767,19 @@ function trayEntries(){
 }
 function updateTray(){
  const key=name+'/'+selectedPose;
- const canShoot=clips.fire&&clips['fire-left'];
  const help=$('.hint span');
- if(goal==='ride')help.textContent='飞出舞台，环游一圈再回来。按 Esc 提前返回。';
+ if(visits.active)help.textContent='串门时也能摸摸头或喂点心。按 Esc 提前道别。';
+ else if(visits.blowing())help.textContent='轻点飘起来的泡泡，试试看。';
+ else if(goal==='ride')help.textContent='飞出舞台，环游一圈再回来。按 Esc 提前返回。';
  else if(goal?.endsWith('cheeks'))help.textContent='她托腮时，轻点脸颊，会眯起眼睛对你笑。';
  else if(currentSpecial())help.textContent=currentSpecial()[1]+'。按 V 切换造型。';
- else if(edgePin)help.textContent='已靠边坐下，拖回中间就能起身。'+(canShoot?'点左右辫子可以连发。':'轻点脸蛋，或试试卡片互动。');
- else if(selectedPose==='ledge')help.textContent=canShoot?'按 1 到 5 玩卡片互动，轻点左右辫子可以连发。':'按 1 到 5 玩卡片互动，轻点角色会有回应。';
+ else if(edgePin)help.textContent='请朋友来并排坐一会儿。拖离窗沿，她会打开降落伞。';
+ else if(selectedPose==='ledge')help.textContent='请朋友来并排坐一会儿。按 1 到 5 玩卡片互动。';
  else if(name==='chunky')help.textContent='点左右辫子有不同惊喜。按 1 到 5 玩坐姿互动，V 切换造型。';
  else if(stage.dataset.scene==='grid')help.textContent='透明模式可看原始像素。用方向键逐帧查看，空格暂停。';
  else if(name==='clove')help.textContent='点左右手，试试两种魔法。拖到舞台边缘坐下。';
  else if(signaturesFX[name]&&specials(name).length)help.textContent='点专属动作，'+signaturesFX[name][1]+'。拖到舞台边缘坐下。';
- else help.textContent='拖到舞台边缘松手坐下。'+(clips.ride?'按 F 巡游，V 切换造型。':'按 V 切换造型。');
+ else help.textContent='鼠标靠近，等她看你一眼。拖到窗沿坐下，可请朋友同坐。';
  if(lastTray===key)return;
  lastTray=key;showReel();
  const [title,entries,seated]=trayEntries();
@@ -823,7 +810,7 @@ function updateTray(){
 
 $('#home').onclick=()=>{
  if(costume)return;
- const detach=edgePin;edgePin=false;restLife();stopTour();stopReel();endGame();left(0,0);
+ const detach=edgePin;edgePin=false;restLife();stopTour();stopReel();visits.stop();left(0,0);
  if(detach)request(clips[edgeOrigin]?.kind==='pose'?edgeOrigin:skin.home);
  else request(selectedPose,true);
  auto(false)
@@ -842,7 +829,7 @@ function mark(){
  updateTray();deckButton();describeLife();
  const clip=clips[cur.id];
  const label=cur.rev?(cur.id==='sit-down'?'站起来':'换成'+clips[to()].label):clip.label;
- $('#current').textContent=cur.id==='@swap'?'切换到'+lookTitle(clip.target):label;
+ $('#current').textContent=visits.active?visits.title:cur.id==='@swap'?'切换到'+lookTitle(clip.target):label;
  for(let b of document.querySelectorAll('#directions button'))b.setAttribute('aria-pressed',(b.dataset.direction||b.dataset.sit)===goal);
  for(const btn of document.querySelectorAll('.tile')){
    let id=btn.dataset.key;
@@ -876,12 +863,13 @@ function auto(on){
 }
 function request(id,fromAuto=false,once=false){
  if(costume||!clips[id])return;
+ const wakePose=!fromAuto&&quiet.interrupt();
  if(!fromAuto){
    stopTour();stopReel();restLife();
    if(clips[id].from!=='ledge'&&id!=='ledge'&&id!=='lift'&&!once)edgePin=false
  }
  if(!fromAuto&&id==='ride')once=true;
- if(game&&!game.reward&&!(fromAuto&&['result','finish'].includes(game.stage)))endGame();
+ if(!fromAuto)visits.stop();
  if(clips[id].kind==='pose'&&!fromAuto){
    let changed=selectedPose!==id;selectedPose=id;
    if(changed||mode!=='pose'){mode='pose';page=0;showList()}
@@ -889,7 +877,7 @@ function request(id,fromAuto=false,once=false){
    selectedPose=clips[id].from;showList(id)
  }
  if(!fromAuto)auto(false);
- let pose=to(),c=clips[id];goal=id;returnPose=once?((c.direction||id==='ride')?selectedPose:pose):null;pause(false);
+ let pose=to(),c=clips[id];goal=id;returnPose=once?(wakePose||((c.direction||id==='ride')?selectedPose:pose)):null;pause(false);
  queue=[...route(pose,c.from),{id}];
  // Interrupting a sit/stand keeps the body on its current track, including reversals.
  if(clips[cur.id].kind==='transition'){
@@ -911,8 +899,10 @@ function draw(){
  const i=atlasCell(f);
  ctx.clearRect(0,0,160,160);
  ctx.drawImage(im,i%clip.cols*160,Math.floor(i/clip.cols)*160,160,160,0,0,160,160);
- $('#seek').value=String(f);$('#seek').style.setProperty('--value',(100*f/(length-1))+'%');
- $('#counter').textContent=String(f+1).padStart(3,'0')+' / '+String(length).padStart(3,'0');
+ if(!visits.active){
+   $('#seek').value=String(f);$('#seek').style.setProperty('--value',(100*f/(length-1))+'%');
+   $('#counter').textContent=String(f+1).padStart(3,'0')+' / '+String(length).padStart(3,'0');
+ }
  if(moving()&&!drag){
    const begin=clip.moveStart||0,end=clip.moveEnd||clip.frames-1;
    const u=Math.max(0,Math.min(1,(f-begin)/(end-begin)));
@@ -956,7 +946,7 @@ function tick(t){
       else {if(take)restartTake();elapsed=extra}
    }else if(drag&&cur.id==='lift'&&elapsed>=63){elapsed=15}
  }
- if(game&&!paused&&!document.hidden)gameTick(dt);lifeTick(dt);draw();weather(dt);wishTick(dt);requestAnimationFrame(tick)
+ quiet.tick(dt);visits.tick(dt);lifeTick(dt);draw();weather(dt);wishTick(dt);requestAnimationFrame(tick)
 }
 function advance(){let list=filtered().filter(playable);if(!list.length){auto(false);return}request(list[(autoIndex++)%list.length],true)}
 function button(id,kind){
@@ -976,7 +966,7 @@ function button(id,kind){
  el.onclick=()=>request(id,false,!!c.direction);$(kind==='pose'?'#poses':'#actions').append(el)
 }
 function choose(k,carry=false){
- endGame();cur=null;free.poses=[];free.recent=[];free.dealt=[];edgePin=!!(carry&&edgePin&&k!=='chunky');restLife(carry?11000:4500);if(drag?.timer)clearTimeout(drag.timer);name=k;skin=DATA.skins[k];mode='pose';selectedPose=skin.home;page=0;clips=skin.clips;
+ visits.stop();cur=null;free.poses=[];free.recent=[];free.dealt=[];edgePin=!!(carry&&edgePin&&k!=='chunky');restLife(carry?11000:4500);if(drag?.timer)clearTimeout(drag.timer);name=k;skin=DATA.skins[k];mode='pose';selectedPose=skin.home;page=0;clips=skin.clips;
  stage.dataset.look=name;
  const [,active,tint,accent]=palette(k);
  for(const [key,val] of Object.entries({active,tint,accent}))document.documentElement.style.setProperty('--'+key,val);
@@ -984,7 +974,7 @@ function choose(k,carry=false){
  canvas.setAttribute('aria-label',lookTitle(k)+'。轻点角色互动，按住可以拖动。');
  $('#feed').disabled=!treatsList().length;
 
- $('[data-game="rush"] span').textContent=name==='chunky'?'挡小车':'躲小车';
+ visits.choose(k);
  Object.defineProperty(clips,'@swap',{value:DATA.swaps[k+'-'+later(k)],enumerable:false,configurable:true});
  returnPose=null;goal=skin.home;queue=[];autoIndex=0;auto(false);pause(false);drag=null;clearTimeout(clickTimer);clicks=0;if(!carry)left(0,0);
  $('#poses').replaceChildren();$('#actions').replaceChildren();
@@ -1035,18 +1025,19 @@ async function whoosh(i){
 }
 function busy(on){
  for(const el of document.querySelectorAll('#looks button'))el.disabled=on&&(el!==buttonTour||!tour);
- for(const el of document.querySelectorAll('aside,#toys'))el.inert=on;
+ for(const el of document.querySelectorAll('aside,#moods,#visitsRow'))el.inert=on;
  document.body.classList.toggle('changing',on);$('aside').setAttribute('aria-busy',on);
  $('#favorite').disabled=on
 }
 function changeCostume(k,byTour=false){
  if(!name||k===name||costume||drag)return;
+ quiet.interrupt();
  if(!DATA.swaps[name+'-'+k]){const pose=selectedPose;choose(k,true);if(tour)advanceTour();else if(clips[pose]?.kind==='pose'&&pose!==skin.home)request(pose);return}
  if(!byTour)stopTour();
  stopReel();
  Object.defineProperty(clips,'@swap',{value:DATA.swaps[name+'-'+k],enumerable:false,configurable:true});
  for(const b of document.querySelectorAll('[data-skin].look'))b.toggleAttribute('data-target',b.dataset.skin===k);
- endGame();auto(false);clearTimeout(clickTimer);clicks=0;
+ visits.stop();auto(false);clearTimeout(clickTimer);clicks=0;
  // Skip unused breathing time when the user explicitly requests a costume.
  if(take&&takeIndex>0){
    const extra=take.length-clips[cur.id].frames,cut=clips[cur.id].linger.cut;
@@ -1072,12 +1063,12 @@ for(let el of document.querySelectorAll('.theme [data-mode]')){
 }
 function toggle(){if(paused&&frame===totalFrames()-1)restartTake();pause(!paused)}
 $('#toggle').onclick=toggle;
-$('#replayButton').onclick=()=>{restartTake();pause(false);draw()};
+$('#replayButton').onclick=()=>{if(visits.active)return visits.replay();restartTake();pause(false);draw()};
 $('#seek').oninput=e=>{pause(true);elapsed=Number(e.target.value);draw()};
 $('#speed').onchange=e=>rate=Number(e.target.value);
-function step(n){pause(true);elapsed=(Math.max(0,frame)+n+totalFrames())%totalFrames();draw()}
+function step(n){visits.stop();pause(true);elapsed=(Math.max(0,frame)+n+totalFrames())%totalFrames();draw()}
 $('#prev').onclick=()=>step(-1);$('#next').onclick=()=>step(1);
-$('#auto').onclick=()=>{stopTour();stopReel();endGame();auto(!autoplay);if(autoplay){autoIndex=0;advance()}};
+$('#auto').onclick=()=>{stopTour();stopReel();visits.stop();auto(!autoplay);if(autoplay){autoIndex=0;advance()}};
 function save(url,file){const a=document.createElement('a');a.download=file;a.href=url;document.body.append(a);a.click();a.remove()}
 $('#saveFrame').onclick=async()=>{
  const id=cur;
@@ -1099,11 +1090,13 @@ $('#saveClip').onclick=async e=>{
 };
 document.addEventListener('keydown',e=>{
  if(e.metaKey||e.ctrlKey||e.altKey)return;
- if(!game&&!costume&&((e.key==='Escape'&&inAir)||(!e.repeat&&e.key.toUpperCase()==='F'&&clips.ride))){e.preventDefault();goFly();return}
+ if(e.key===' '&&visits.active&&e.target===document.querySelector('#visitNow')){e.preventDefault();if(!e.repeat)toggle();return}
+ if(e.key==='Escape'&&visits.active){e.preventDefault();visits.stop();return}
+ if(!costume&&((e.key==='Escape'&&inAir)||(!e.repeat&&e.key.toUpperCase()==='F'&&clips.ride))){e.preventDefault();goFly();return}
  if(['INPUT','SELECT'].includes(e.target.tagName))return;
  if(e.key==='Escape'&&tour){buttonTour.click();return}
  if(e.key==='Escape'&&reel){if(costume)stopReel();else reelButton.click();return}
- if(!game&&!costume&&!drag&&!e.repeat){
+ if(!costume&&!drag&&!e.repeat){
    let k=e.key.toUpperCase();
    if(k==='V'){e.preventDefault();sw.click();return}
    if(name==='classic'&&selectedPose!=='ledge'&&'12345'.includes(k)&&k.length===1){
@@ -1111,13 +1104,6 @@ document.addEventListener('keydown',e=>{
    }
    const key=$('#directions button[aria-keyshortcuts="'+(/^[1-5AWSDR]$/.test(k)?k:'-')+'"]');
    if(key){e.preventDefault();key.click();return}
- }
- if(game){
-   if(game.type==='rush'&&e.key===' '){e.preventDefault();if(paused){pause(false);return} if(!e.repeat)gameTap(100,128);return}
-   if(e.key==='Escape'){endGame();return}
-   if(e.key===' '&&e.target.tagName!=='BUTTON'){e.preventDefault();toggle();return}
-   if(!paused&&['1','2','3'].includes(e.key))gameTap(72+(+e.key-1)*88,178,+e.key-1);
-   return
  }
  if(e.key===' '&&e.target.tagName!=='BUTTON'){e.preventDefault();toggle()}
  if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();step(e.key==='ArrowRight'?1:-1)}
@@ -1128,10 +1114,14 @@ canvas.addEventListener('pointerdown',e=>{
  if(e.button!==0||drag||costume)return;
  if(e.shiftKey){sw.click();return}
  const q=coords(e);if(!ctx.getImageData(Math.floor(q.x),Math.floor(q.y),1,1).data[3])return;
- stopTour();stopReel();restLife();canvas.setPointerCapture(e.pointerId);clearTimeout(clickTimer);
- drag={id:e.pointerId,origin:e.clientX,y:e.clientY,shift,baseY:height,point:q,moved:false,base:to()};
- drag.timer=setTimeout(()=>{if(drag&&!drag.moved){drag.long=true;clicks=0;feed()}},550);
+ touchPet(e,q)
 });
+function touchPet(e,q){
+ const wakePose=quiet.wake();
+ stopTour();stopReel();restLife();canvas.setPointerCapture(e.pointerId);clearTimeout(clickTimer);
+ drag={id:e.pointerId,origin:e.clientX,y:e.clientY,shift,baseY:height,point:q,moved:false,wakePose,base:wakePose||to()};
+ drag.timer=setTimeout(()=>{if(drag&&!drag.moved){drag.long=true;clicks=0;feed();if(wakePose)returnPose=wakePose}},550);
+}
 canvas.addEventListener('pointermove',e=>{
  if(!drag||drag.id!==e.pointerId)return;
  let dx=e.clientX-drag.origin;
@@ -1169,13 +1159,17 @@ function single(p){
 }
 function up(e){
  if(!drag||drag.id!==e.pointerId)return;
- let {point,moved,base,long,timer}=drag;drag=null;clearTimeout(timer);if(long)return;
+ let {point,moved,base,long,timer,wakePose}=drag;drag=null;clearTimeout(timer);if(long)return;
  if(moved){
    let wasPin=edgePin;
    edgePin=hoverSeat&&e.type!=='pointercancel';hoverSeat=false;
    if(edgePin&&!wasPin)edgeOrigin=base!=='ledge'&&clips[base]?.kind==='pose'?base:skin.home;
    let target=edgePin?'ledge':wasPin?(clips[edgeOrigin]?.kind==='pose'?edgeOrigin:skin.home):base;
-   request(target);paintSeat();
+   if(wasPin&&!edgePin&&e.type==='pointerup'&&clips.parachute&&stage.dataset.scene!=='grid'){
+     selectedPose=target;
+     request('parachute',false,true);returnPose=target;showList();
+   }else request(target);
+   paintSeat();
    if(edgePin)restLife(1800);
    $('#shade').style.opacity='.68';return
  }
@@ -1186,16 +1180,17 @@ function up(e){
  clicks++;clearTimeout(clickTimer);clickTimer=setTimeout(()=>{
   let id=clicks>=3?'pout':clicks===2?'heart':single(point);
   clicks=0;request(clips[id]?id:pat(),false,true);
+  if(wakePose)returnPose=wakePose;
  },245)
 }
 canvas.addEventListener('pointerup',up);canvas.addEventListener('pointercancel',up);
 canvas.addEventListener('keydown',e=>{if(e.key==='Enter')request(pat(),false,true)});
-for(const gameButton of document.querySelectorAll('[data-game]')) gameButton.addEventListener('click',stopReel);
-@@ARCADE@@
 @@WISHES@@
 @@FLIGHT@@
 @@LINGER@@
 @@DAILY@@
-tourLabel();choose(order[0]);requestAnimationFrame(tick)
+@@VISITS@@
+@@QUIET@@
+tourLabel();choose(order.includes('classic')?'classic':order[0]);requestAnimationFrame(tick)
 </script>
 </body></html>

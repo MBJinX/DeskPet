@@ -1,0 +1,18 @@
+{
+  "scenes": [
+    {"id":"moth","visitor":"clove","title":"蝴蝶落在你头上","host":"shy","guest":"butterfly","icon":"moth","motion":"flutter"},
+    {"id":"shark","visitor":"classic","title":"小鲨鱼抢糖吃","host":"catpaw","guest":"chomp","icon":"shark","motion":"pass"},
+    {"id":"music","visitor":"chunky","title":"手风琴和小鼓","host":"drums","guest":"accordion","icon":"note","motion":"rise"},
+    {"id":"snow","visitor":"elf","title":"拆开一场小雪","host":"snowglobe","guest":"parcel","icon":"snow","motion":"flutter"},
+    {"id":"rose","visitor":"heartseeker","title":"信里藏了一朵花","host":"letter","guest":"rose","icon":"rose","motion":"pass"},
+    {"id":"galaxy","visitor":"star","title":"收一颗星星","host":"fireflies","guest":"stardust","icon":"star","motion":"rise"},
+    {"id":"encore","visitor":"crimson","title":"为你加油","host":"ukulele","guest":"cheer","icon":"crown","motion":"bounce"},
+    {"id":"dragon","visitor":"firecracker","title":"一盏小龙灯","host":"lantern","guest":"send-off","icon":"lantern","motion":"rise"},
+    {"id":"pizza","visitor":"*","title":"披萨要趁热吃","host":"pizza","guest":"pizza","icon":"pizza","motion":"bounce"},
+    {"id":"coop","visitor":"*","title":"一起过了这一关","host":"gamepad","guest":"gamepad","icon":"joystick","motion":"bounce"},
+    {"id":"plane","visitor":"*","title":"纸飞机又飞回来了","host":"side-tilt","guest":"side-beaming","icon":"plane","motion":"pass"},
+    {"id":"duet","visitor":"*","title":"一起合奏","host":"ukulele","guest":"drums","icon":"note","motion":"rise"},
+    {"id":"sill","visitor":"*","title":"一起坐在窗边","host":"card-tilt","guest":"card-kick","icon":"heart","motion":"still"}
+  ],
+  "icons":["shark","moth","plane","note","snow","rose","star","crown","lantern","pizza","joystick","heart","bubble","spark"]
+}

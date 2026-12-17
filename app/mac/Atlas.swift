@@ -518,21 +518,25 @@ final class Sheet {
     let cols: Int
     var cost: Int { bitmap.bytesPerRow * bitmap.height }
 
-    init(_ url: URL, clip: Clip, size: Int) throws {
+    convenience init(_ url: URL, clip: Clip, size: Int) throws {
+        try self.init(url, columns: clip.cols, cells: clip.cellCount, size: size)
+    }
+    init(_ url: URL, columns: Int, cells: Int, size: Int, exact: Bool = false) throws {
+        let height = ((cells - 1) / columns + 1) * size
         guard let input = CGImageSourceCreateWithURL(url as CFURL, nil),
               let png = CGImageSourceCreateImageAtIndex(input, 0, nil),
-              png.width == size * clip.cols, png.height >= ((clip.cellCount - 1) / clip.cols + 1) * size,
+              png.width == size * columns, png.height >= height, !exact || png.height == height,
               let color = CGColorSpace(name: CGColorSpace.sRGB),
               let ctx = CGContext(data: nil, width: png.width, height: png.height,
                                   bitsPerComponent: 8, bytesPerRow: png.width * 4, space: color,
                                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue)
-        else { throw PetError("读不到图集或尺寸不匹配  \(clip.file)") }
+        else { throw PetError("读不到图集或尺寸不匹配  \(url.lastPathComponent)") }
         ctx.setBlendMode(.copy)
         ctx.interpolationQuality = .none
         ctx.draw(png, in: CGRect(x: 0, y: 0, width: png.width, height: png.height))
-        guard let image = ctx.makeImage(), let data = ctx.data else { throw PetError("图像解码失败  \(clip.file)") }
+        guard let image = ctx.makeImage(), let data = ctx.data else { throw PetError("图像解码失败  \(url.lastPathComponent)") }
         self.size = size
-        cols = clip.cols
+        cols = columns
         bitmap = ctx
         self.image = image
         pixels = UnsafePointer(data.assumingMemoryBound(to: UInt8.self))
@@ -595,9 +599,20 @@ final class Library {
         cache.setObject(s, forKey: c.file as NSString, cost: s.cost)
         return s
     }
+    // These are overlays on resting poses, never entries in the action catalogue.
+    func glance(_ look: String, pose: String) throws -> Sheet {
+        let path = "glances/" + look + "-" + pose + ".png"
+        if let s = cache.object(forKey: path as NSString) { return s }
+        let url = directory.deletingLastPathComponent().appendingPathComponent(path)
+        let s = try Sheet(url, columns: 8, cells: 32, size: index.size, exact: true)
+        cache.setObject(s, forKey: path as NSString, cost: s.cost)
+        return s
+    }
     func prepare(_ play: Playback) {
-        guard let clip = play.following,
-              cache.object(forKey: clip.file as NSString) == nil else { return }
+        if let clip = play.following { prepare(clip) }
+    }
+    func prepare(_ clip: Clip) {
+        guard cache.object(forKey: clip.file as NSString) == nil else { return }
         loader.async { [weak self] in autoreleasepool { _ = try? self?.open(clip) } }
     }
 }
@@ -661,6 +676,8 @@ private func auditStories(_ skin: Skin, fps: Int) throws -> Int {
 
 func audit(_ library: Library) throws {
     let index = library.index
+    try auditQuietMoments(library)
+    try auditVisits(library)
     var totalFrames = 0, totalRoutes = 0, totalClips = 0
     let looks = index.looks
     let pairs = looks.flatMap { a in looks.filter { $0 != a }.map { a + "-" + $0 } }

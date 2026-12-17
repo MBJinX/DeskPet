@@ -15,7 +15,7 @@ const routeIcons={
   stop:'M5 5h14v14H5z'
 };
 function deckButton(){
- launchBtn.hidden=!clips.ride||!!costume||!!game;
+ launchBtn.hidden=!clips.ride||!!costume;
  launchBtn.classList.toggle('opposite',cur.id==='fire-left'||(!clips[cur.id].light&&shift<-30&&height>=-4));
  const on=goal==='ride'||cur.id==='ride';
  launchBtn.setAttribute('aria-pressed',String(on));
@@ -29,7 +29,7 @@ function deckButton(){
  launchBtn.title=on?'结束巡游并回到原位 (Esc)':label+' · 飞出舞台，环游窗口再回来 (F)'
 }
 function goFly(){
- if(costume||game||drag||!clips.ride)return;
+ if(costume||drag||!clips.ride)return;
  if(goal==='ride'||cur.id==='ride'){
     if(reel)exitReel();else request(returnPose||selectedPose);
     return;
@@ -48,7 +48,7 @@ function airXY(c,i,box){
  return [Math.round(flip?w-x:x),Math.round(y*ay+h*(y<h*.38?1-ay-dy:dy))]
 }
 function flightTick(c,i){
- if(!c.air||game||drag||stage.dataset.scene==='grid'){if(inAir)settle();return}
+ if(!c.air||drag||stage.dataset.scene==='grid'){if(inAir)settle();return}
  const r=canvas.getBoundingClientRect();
  const ww=window.innerWidth,hh=window.innerHeight;
  // Re-evaluate the actual card rectangle on every frame so that scrolling,
@@ -87,7 +87,7 @@ function lightPan(c,i){
 }
 function lightTick(c,i){
  const lines=c.light?.[i];
- if(!lines?.length||game){
+ if(!lines?.length){
     if(!showLights.hidden){lightBrush.clearRect(0,0,320,208);showLights.hidden=true}
     return;
  }

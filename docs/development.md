@@ -40,6 +40,8 @@ python3.11 -m venv .venv
 
 | 想改的内容 | 文件 |
 | --- | --- |
+| 偷看鼠标 | [glances.py](../app/engine/glances.py) 使用原来的头部、眼睛、肩膀和辫子骨骼生成 `app/glances/{skin}-{pose}.png`。每张图有 8 列 4 行，每帧 160 × 160 像素，前 16 帧看向画面左侧，后 16 帧看向右侧。每个方向播放 1.4 秒，起止帧与原姿势相同。 |
+| 朋友串门 | [visits.json](../app/visits/visits.json) 记录来访造型、双方动作和道具。专属段按访客选择，通用段的 `visitor` 为 `*`。同目录放 32 × 32 透明 PNG。 |
 | 角色及造型 | [collection.py](../app/engine/collection.py) 与 [build.py](../app/engine/build.py) 注册角色，分派动作，生成索引。 |
 | Clove 外形和表情 | [原画](../app/engine/clove_art/clove.png)、[分层](../app/engine/cloveplates.py)、[五官](../app/engine/cloveface.py)、[四肢](../app/engine/clovebody.py)。原画是 160 × 160 索引色 PNG，保留颜色顺序、透明索引和 Prompt 元数据。 |
 | Clove 动作 | [时间轴](../app/engine/clove.py)、[日常](../app/engine/cloveplay.py)、[行走](../app/engine/clovewalk.py)、[蝴蝶特效](../app/engine/clovemagic.py)。 |
@@ -49,6 +51,16 @@ python3.11 -m venv .venv
 | Mac | [Pet.swift](../app/mac/Pet.swift) 处理桌面窗口、播放和拖动，[Atlas.swift](../app/mac/Atlas.swift) 处理动作衔接。[Activity.swift](../app/mac/Activity.swift) 定义分类、偏好和独立的动作与姿势计时器，[ActionPanel.swift](../app/mac/ActionPanel.swift) 实现 SwiftUI 动作面板。新增造型时同步检查两端的菜单顺序、点击区域和动作清单。 |
 
 `app/atlas/index.json` 中，`skins` 的每个角色有默认姿势 `home` 和动作表 `clips`。图集按 `cols` 从左至右、从上至下排列，每格 160 × 160。前 `frames` 格是基本时间轴，原速 48 帧每秒。过渡动作可以反向读，换装按照 `swaps` 的出发和目标方向正放。随机停留用 `linger.tracks` 的格号，离开托腮时可用 `smileLink` 接入微笑。网页里的跨屏巡游由播放器解释轨迹，单个透明动图只展示画框内的角色。
+
+## 验证日常反应和朋友串门
+
+`python app/verify.py` 检查所有不同造型的搭配。每一对都要能播放各自的动作，客人的专属动作不要求其他造型拥有。图片清单和文件名须对应，动作用原始图集的 ID。构建时，Mac 复制到应用资源，Windows 嵌入程序集，离线网页把配置和小图放在页面里。
+
+在仓库根目录运行 `node --test app/view/visits.test.cjs app/view/quiet.test.cjs`，检查来访间隔、角色轮换、边缘站位、泡泡、昼夜偏好、偷看和小睡。Mac 的 `--ui-check` 可依次填入动作图集、常规来访预览、自主生活面板和偷看小睡与窗边合坐四个 PNG 路径。Windows 版在 Windows 上运行 `JinxPet48.exe --check`。
+
+鼠标从外侧进入并停留 350 毫秒才偷看，冷却 25 秒。自动动作不重置 180 秒的小睡计时，后续小睡相隔 8～12 分钟。窗沿使用 `motion=still` 的独立故事，两人的目光在镜像和反向布局时仍应相向。坐过窗沿后第一次站立邀请 Clove，仍应看到蝴蝶。
+
+验收先用原版邀请 Clove，再以 Clove 邀请其他造型。检查来访时主人没有换装，客人不会挡住拖动和点击。分别测试靠近屏幕左右边缘、坐在窗沿、暂停、隐藏、主动换装、取消串门和来访后恢复自由活动。关闭随机串门后，原来的动作和姿势计时应继续。
 
 ## 验证与同步
 

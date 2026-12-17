@@ -1,0 +1,48 @@
+#visitors{pointer-events:none;position:absolute;inset:0;width:100%;height:100%;z-index:3}
+#stage.visiting :is(#sprite,#shade,#sill,#launch){visibility:hidden}
+#stage.visiting{cursor:grab;touch-action:none}
+#stage.visiting #launch{display:none}
+#visitors[hidden]{display:none}
+#moods{grid-template-columns:repeat(5,minmax(0,1fr));gap:7px}
+#moods button{gap:5px;font-size:13px}
+#moods #feed{background:#ffdfec}
+#moods #feed img{width:22px;height:auto}
+#moods button:nth-child(2){background:#def4ff}
+#moods button:nth-child(3){background:#fff1c8}
+#moods button:nth-child(4){background:#e6defd}
+#moods #surprise{background:#c7f4e6}
+#visitToggle{gap:7px;font-size:13px;white-space:nowrap}
+#visitsRow{padding-top:6px;padding-bottom:7px}
+#invite{display:flex;align-items:center;gap:8px;min-width:0;white-space:nowrap}
+#invite label{position:relative;display:flex;align-items:center}
+#invite img{position:absolute;left:4px;pointer-events:none;width:28px;height:28px}
+#visitFriend,#visitNow{background:#fffdf8;border:1px solid #cec7de;border-radius:7px;height:34px;font-size:13px;font-weight:660}
+#visitFriend{padding:0 2px 0 35px;min-width:124px;text-align:center}
+#visitNow{justify-content:center;background:#e7ddff;color:#47306d;border-color:#c8b6ec;padding-inline:14px}
+#visitNow[aria-pressed=true]{background:#fff0ce;border-color:#dfc284;color:#68483d}
+#visitNow:hover,#visitFriend:hover{border-color:#795893}
+#visitNow:disabled{opacity:.55;cursor:default}
+@media(max-width:1150px) and (min-width:881px),(max-width:610px){
+ #moods button{gap:3px;font-size:12px}
+ #moods button img{width:27px;height:27px}
+ #visitToggle,#visitFriend,#visitNow{font-size:12px}
+}
+@media(max-width:990px) and (min-width:881px),(max-width:510px){
+ #moods button{height:56px;flex-direction:column;gap:4px;font-size:11px}
+ #moods #feed img{margin:4px 0}
+ #moods #surprise svg{margin:5px 0}
+ #invite{gap:5px}
+ #visitToggle{gap:4px}
+ #visitFriend,#visitNow{height:32px}
+ #visitFriend{min-width:109px;padding-left:30px}
+ #visitNow{padding-inline:8px}
+ #invite img{width:24px;height:24px}
+}
+@media(max-width:350px){
+ #visitToggle,#visitFriend,#visitNow,#moods button{font-size:10px}
+ #visitNow{padding-inline:5px}
+ #visitFriend{min-width:99px}
+}
+.controls :disabled{opacity:.52;cursor:default}
+#glance{position:absolute;pointer-events:none;left:25%;top:11.54%;width:50%;z-index:2}
+#stage[data-glance] #sprite{opacity:0}

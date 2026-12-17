@@ -15,6 +15,9 @@ else:
     ref=Path(os.environ.get('REFS48',cache/'refs/build/.NETFramework/v4.8'))
     csc=[Path(os.environ.get('DOTNET_ROOT',cache/'rt'))/'dotnet',Path(os.environ.get('ROSLYN_CSC',cache/'roslyn/tasks/netcore/bincore/csc.dll'))]
 args=['/nologo','/target:winexe','/platform:x64','/codepage:65001','/optimize+','/out:'+str(exe),'/win32manifest:JinxPet.manifest','/win32icon:Daily.ico']
+# Keep Roslyn builds within the inbox .NET Framework compiler's language level.
+if os.name!='nt':
+    args.append('/langversion:5')
 libs='System System.Core System.Windows.Forms System.Web.Extensions System.Drawing System.Xaml System.Xml WindowsBase PresentationCore PresentationFramework'.split()
 if ref.exists():
     libs.append('mscorlib');args+=['/nostdlib+']
@@ -73,6 +76,14 @@ with tempfile.TemporaryDirectory(dir=exe.parent) as stage:
             mode,path=arg.split(':',1)
             args[i]=mode+':"'+path+'"'
     args.append('/resource:Library.xaml,Library.xaml')
-    response.write_text('\n'.join(args+['Desktop.cs','Route.cs','Daily.cs','Library.cs','Check.cs','"'+str(src)+'"'])+'\n',encoding='utf-8-sig')
+    visits=HERE.parent/'visits'
+    for f in [visits/'visits.json',*sorted(visits.glob('*.png'))]:
+        args.append('/resource:../visits/'+f.name+',visits/'+f.name)
+    for look,skin in book['skins'].items():
+        for pose,clip in skin['clips'].items():
+            if clip['kind']=='pose':
+                name='glances/'+look+'-'+pose+'.png'
+                args.append('/resource:../'+name+','+name)
+    response.write_text('\n'.join(args+['Visits.cs','VisitLayer.cs','VisitPlayer.cs','VisitChecks.cs','Desktop.cs','Route.cs','Daily.cs','Library.cs','Check.cs','"'+str(src)+'"'])+'\n',encoding='utf-8-sig')
     subprocess.run(csc+['/noconfig','@'+str(response)],cwd=HERE,check=True)
 print(exe)

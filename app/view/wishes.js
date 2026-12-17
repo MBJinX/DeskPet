@@ -12,7 +12,7 @@ const signaturesFX={
 };
 let wishesOn=[],wishCount=0,wishClock=0,lastWish=-3000;
 function currentSpecial(){
- if(game||costume||drag||stage.dataset.scene==='grid')return;
+ if(visits.active||costume||drag||stage.dataset.scene==='grid')return;
  return clips[cur.id]?.group==='专属互动'&&signaturesFX[name]||special[cur.id]
 }
 function tone(f,high=false){

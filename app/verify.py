@@ -13,6 +13,79 @@ def require(ok, message):
         raise ValueError(message)
 
 
+def verify_visits(looks):
+    """Check all ordered host/visitor pairs against the actual clip library."""
+    directory = APP / 'visits'
+    manifest = json.loads((directory / 'visits.json').read_text(encoding='utf8'))
+    scenes, icons = manifest['scenes'], manifest['icons']
+    require(scenes and all(isinstance(scene.get(k), str) and scene[k].strip()
+                           for scene in scenes
+                           for k in ('id', 'visitor', 'host', 'guest', 'title', 'icon', 'motion')),
+            'Incomplete visit')
+    require(len({s['id'] for s in scenes}) == len(scenes), 'Duplicate visit ID')
+    require(all(s['motion'] in {'flutter', 'pass', 'rise', 'bounce', 'still'} for s in scenes),
+            'Unknown visit motion')
+    sill = [s for s in scenes if s['motion'] == 'still']
+    require(len(sill) == 1 and sill[0]['id'] == 'sill' and sill[0]['visitor'] == '*',
+            'Expected one shared window seat scene')
+    require(len([s for s in scenes if s['visitor'] == '*' and s['motion'] != 'still']) >= 2,
+            'Need at least two regular shared visits for rotation')
+    require({s['visitor'] for s in scenes} == set(looks) | {'*'},
+            'A visitor or the shared scenes are missing')
+    required = {s['icon'] for s in scenes} | {'bubble', 'spark', 'heart'}
+    files = {p.stem for p in directory.glob('*.png')}
+    require(len(icons) == len(set(icons)) and required <= set(icons) == files,
+            'Missing, duplicate or unlisted visit artwork')
+    for key in icons:
+        with Image.open(directory / (key + '.png')) as im:
+            require(im.size == (32, 32) and im.mode == 'RGBA' and
+                    im.getchannel('A').getextrema() == (0, 255), f'Invalid visit art: {key}')
+    pairs = list(permutations(looks, 2))
+    count = 0
+    for owner, friend in pairs:
+        for scene in scenes:
+            if scene['visitor'] not in ('*', friend):
+                continue
+            for look, role in [(owner, 'host'), (friend, 'guest')]:
+                clip = looks[look]['clips'].get(scene[role], {})
+                require(clip.get('kind') == 'action' and clip['from'] == clip['to']
+                        and not clip.get('air') and not clip.get('path'),
+                        f'{scene["id"]}: incompatible {role} action {look}/{scene[role]}')
+                require((clip['from'] == 'ledge') == (scene['motion'] == 'still'),
+                        f'{scene["id"]}: incorrect seat for {look}/{scene[role]}')
+            count += 1
+    print(f'OK: {len(pairs)} visit pairs, {len(scenes)} scenes, {count} playable combinations.')
+
+
+def verify_glances(looks):
+    """Both directions use the original resting pose at both seams."""
+    from numpy import array, nonzero
+    directory = APP / 'glances'
+    poses = {(key, pose): clip for key, look in looks.items()
+             for pose, clip in look['clips'].items() if clip['kind'] == 'pose'}
+    require({f'{key}-{pose}.png' for key, pose in poses} == {p.name for p in directory.glob('*.png')},
+            'Missing or unexpected gaze sheet. Rebuild with python app/engine/glances.py')
+    for (key, pose), clip in poses.items():
+        name = f'{key}-{pose}'
+        with Image.open(ATLAS / clip['file']) as idle:
+            rest = idle.crop((0, 0, 160, 160)).convert('RGBA').tobytes()
+        with Image.open(directory / (name + '.png')) as sheet:
+            require(sheet.mode == 'RGBA' and sheet.size == (1280, 640), f'{name}: bad glance grid')
+            heads = []
+            for i in range(32):
+                x, y = i % 8 * 160, i // 8 * 160
+                frame = sheet.crop((x, y, x + 160, y + 160))
+                box = frame.getbbox()
+                require(box and min(*box[:2], 160 - box[2], 160 - box[3]) > 0,
+                        f'{name}: empty or clipped glance {i}')
+                if i in (0, 15, 16, 31):
+                    require(frame.tobytes() == rest, f'{name}: mismatched rest at {i}')
+                if i in (5, 21):
+                    heads.append(nonzero(array(frame)[:90, :, 3])[1].mean())
+            require(heads[0] < heads[1], f'{name}: glance direction reversed')
+    print(f'OK: {len(poses)} poses, {2*len(poses)} glances with matching resting poses.')
+
+
 def verify_legwear(originals):
     # Compare against the supplied masters, independently of the renderer.
     # The original boot faces the viewer with the knees raised. When the
@@ -56,6 +129,8 @@ def verify():
     size = index['size']
     require(size == 160 and index['fps'] == 48, 'Unexpected native size or frame rate')
     require(set(swaps) == {a+'-'+b for a,b in permutations(looks,2)}, 'Missing swap direction')
+    verify_visits(looks)
+    verify_glances(looks)
     # Preserve every original seated interaction, including clips whose ID
     # already names an unrelated standing action in a different outfit.
     baseline = looks['classic']['clips']

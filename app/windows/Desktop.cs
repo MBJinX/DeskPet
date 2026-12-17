@@ -19,6 +19,7 @@ namespace PixelJinx {
         public int X,Y;
         public bool Placed=false, Roam=false, Chimes=false, EdgeSeat=true;
         public bool AutoPose=true, AutoTour=false, AutoLook=false;
+        public bool Visits=true;
         public int Pace=1;
         public List<string> Favorites=new List<string>(), Muted=new List<string>();
         static readonly string PathName=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),

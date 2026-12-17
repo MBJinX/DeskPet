@@ -99,6 +99,86 @@ namespace PixelJinx {
                 RoutedEvent=MouseRightButtonUpEvent
             });
         }
+        void CheckQuiet(){
+            pref.Look="classic";skin=book.skins[pref.Look];
+            pref.Auto=pref.AutoPose=true;
+            Begin(new Step("stand"));Draw(0);
+            int x=pref.X,y=pref.Y;
+            var far=new System.Drawing.Point(x-pref.Size*2,y);
+            var near=new System.Drawing.Point(x+20,y);
+            Require(!QuietTick(10,far)&&!QuietTick(50,near)&&QuietTick(400,near)&&
+                sheetKey=="glances/classic-stand.png"&&oldFrame==16,"Missing right glance");
+            StopEffects();
+            Require(!quiet.Looking&&sheetKey==C.file&&pref.X==x&&pref.Y==y,"Glance cleanup");
+            long due=quiet.NapAt;
+            pref.Pass=true;Require(!QuietTick(due),"Nap during pass-through");pref.Pass=false;
+            Require(!QuietTick(due-1)&&QuietTick(due)&&automatic&&Rest=="stand","Timed nap");
+            for(int i=0;i<6&&C.kind=="transition";i++){
+                started=clock.ElapsedMilliseconds-600000;Tick();
+            }
+            Require(now.Id=="nap"&&Rest=="stand","Missing nap");
+            DrainTestQueue();
+            Require(now.Id=="stand"&&quiet.NapAt>=due+480000,"Nap return");
+            Begin(new Step("ledge"));Draw(0);
+            Require(QuietTick(quiet.NapAt)&&now.Id=="card-doze","Window nap");
+            Play("stand");DrainTestQueue();
+            Require(now.Id=="stand"&&!automatic&&quiet.NapAt<=clock.ElapsedMilliseconds+180000,"Nap interruption");
+        }
+        void CheckVisits(){
+            VisitChecks.Run(book,visitBook);
+            CheckQuiet();
+            var json=new System.Web.Script.Serialization.JavaScriptSerializer();
+            Require(json.Deserialize<Options>("{}").Visits&&
+                !json.Deserialize<Options>(json.Serialize(new Options{Visits=false})).Visits,"Visit preference");
+            foreach(string id in visitBook.icons)
+                using(var file=Open("visits/"+id+".png"))Require(file.Length>0,id);
+            pref.Look="classic";skin=book.skins[pref.Look];
+            Begin(new Step("stand"));Draw(0);
+            int x=pref.X,y=pref.Y;
+            long due=visits.Next;
+            Require(pref.Visits&&!VisitorTick(due-1),"Visit too soon");
+            pref.Visits=false;Require(!VisitorTick(due),"Visit switch ignored");pref.Visits=true;
+            pref.Pass=true;Require(!VisitorTick(due),"Mouse pass-through ignored");pref.Pass=false;
+            screenBusy=true;Require(!VisitorTick(due),"Full screen ignored");screenBusy=false;
+            paused=true;Require(!VisitorTick(due),"Paused visit");paused=false;
+            dragging=true;Require(!VisitorTick(due),"Dragged visit");dragging=false;
+            manualHidden=true;Require(!VisitorTick(due),"Hidden visit");manualHidden=false;
+            pref.Auto=false;Require(!VisitorTick(due),"Manual mode visit");
+            RightClickForTest();
+            var panel=library.View;
+            ((RadioButton)panel.FindName("Tab2")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            var picker=(ComboBox)panel.FindName("Visitor");
+            Require(picker.Items.Count==8,"Visitor selection");
+            picker.SelectedIndex=7;
+            ((Button)panel.FindName("Invite")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Tick();
+            Require(library==null&&visit!=null&&visit.Friend=="clove"&&visit.Scene.id=="moth"&&
+                visitorLayer.IsVisible&&visitorLayer.Passive,"Visit preview");
+            visit.Start=clock.ElapsedMilliseconds-5700;Tick();
+            Require(now.Id=="shy"&&Rest=="stand"&&pref.Look=="classic","Wrong host");
+            visit.Start=clock.ElapsedMilliseconds-Visit.Duration;Tick();
+            Require(visit==null&&visitorLayer==null&&now.Id=="stand"&&pref.X==x&&pref.Y==y,"Visit cleanup");
+            pref.Auto=true;
+            Require(VisitorTick(visits.Next)&&visit!=null&&visit.Friend!="clove","Automatic visit");
+            Play("cross");DrainTestQueue();
+            Require(visitorLayer==null&&Rest=="cross"&&pref.Look=="classic","Manual interruption");
+            Begin(new Step("bubble"));Draw(C.frames/2);
+            Require(bubbles!=null&&bubbles.IsVisible&&!bubbles.Passive&&!VisitorTick(visits.Next),"Bubble layer");
+            Begin(new Step("ledge"));Draw(0);
+            Require(bubbles==null,"Bubbles survived their clip");
+            Require(RequestVisit("clove")&&VisitorTick(clock.ElapsedMilliseconds)&&visit.ExtraSeat,"Card visitor seat");
+            StopVisit();
+            perch=new Perch{Host=new IntPtr(-1),Restore="stand",MinLeft=walkArea.Left,MaxLeft=walkArea.Right-pref.Size};
+            Require(RequestVisit("clove")&&VisitorTick(clock.ElapsedMilliseconds)&&visit.Still&&!visit.ExtraSeat,"Real sill");
+            visit.Start=clock.ElapsedMilliseconds-6100;VisitorTick(clock.ElapsedMilliseconds);
+            Require(sheetKey=="glances/classic-ledge.png"&&pref.X==x&&pref.Y==y&&visitorLayer.Passive,"Sill glance");
+            CheckPerch(true);
+            Require(drop!=null&&now.Id=="parachute"&&perch==null&&visitorLayer==null,"Support loss");
+            started=clock.ElapsedMilliseconds-5000;Tick();
+            Require(perch!=null&&perch.Floor&&drop==null&&Rest=="ledge","Parachute landing");
+            perch=null;pref.X=x;pref.Y=y;Begin(new Step("stand"));Draw(0);
+            Console.WriteLine("Visitor layer, interruptions, bubble layer and parachute OK");
+        }
         internal void CheckPlayer(){
             timer.Stop();
             Require(window!=IntPtr.Zero && IsLoaded && IsVisible,"The WPF surface did not open");
@@ -107,11 +187,17 @@ namespace PixelJinx {
             var looks=book.Looks();
             foreach(string look in looks)CheckIdle(look);
             CheckLibrary();
+            CheckVisits();
             foreach(string id in looks){
                 skin=book.skins[id]; pref.Look=id;
                 Begin(new Step(skin.home)); Draw(0);
                 Require(buffer.Any(p=>p!=0),"Blank home pose: "+id);
                 if(id=="clove")Console.WriteLine("Clove-BGRA "+PixelHash());
+                foreach(string pose in skin.Poses()){
+                    Begin(new Step(pose));Draw(0,true);
+                    Require(sheet.PixelWidth==1280&&sheet.PixelHeight==640&&buffer.Any(p=>p!=0),"Glance atlas "+sheetKey);
+                    Draw(31,true);Require(buffer.Any(p=>p!=0),"Empty glance "+sheetKey);
+                }
                 foreach(string pose in new[]{"cross","knees","side","ledge"}){
                     Require(skin.HasPose(pose),"Missing posture "+id+"/"+pose);
                     Require(skin.Path(skin.home,pose).Count>0&&skin.Path(pose,skin.home).Count>0,"Posture connections");

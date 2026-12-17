@@ -3,25 +3,25 @@
 const skits={
  both:[
   'tilt beaming','cheeks wink','hello tilt heart','catpaw beaming',
-  'card-tilt card-kick','card-cheeks card-doze','card-kick card-beaming','card-tilt card-beaming',
+  'card-tilt card-kick','card-cheeks card-kick','card-kick card-beaming','card-tilt card-beaming',
   'hello wink heart','stretch rope joy','peek-around butterfly bloom','fan tea wink',
   'chomp fishbones shy','basket hoop dance','shades solo party','catpaw braid wink',
   'bee dandelion butterfly','rain fan bloom','chick snack heart','pancake tea stretch',
   'ribbon dance joy','balloon skyhop wink','vault spring pout','snack cotton shy',
   'rope tea heart','skate dance shades','orb butterfly hello','braid catpaw heart',
   'card-kick jump-up card-wink','card-bubble card-laugh card-kick',
-  'card-doze card-wink','card-wink card-kick','card-kick card-doze','jump-down jump-up parachute','card-kick fire-left card-laugh',
-  'card-kick fire card-wink','card-wink card-bubble card-laugh','jump-up parachute card-doze'
+  'card-tilt card-wink','card-wink card-kick','card-kick card-cheeks','jump-down jump-up parachute','card-kick fire-left card-laugh',
+  'card-kick fire card-wink','card-wink card-bubble card-laugh','jump-up parachute card-tilt'
  ],
  classic:[
   'cross-tilt kitten','cross-cheeks ukulele','kitten cross-beaming',
-  'knees-tilt story','knees-cheeks nap','blanket knees-beaming',
+  'knees-tilt story','knees-cheeks story','blanket knees-beaming',
   'side-tilt pinwheel','side-cheeks letter','airmail side-beaming',
   'shoulder chomp heart','fishbones powpow wink','powpow party dance','peek-around shoulder joy',
   'bubble kitten sketch','gamepad pizza spinner','ukulele drums camera','blocks sketch camera',
   'kitten bubble ukulele','spinner blocks gamepad','ukulele kitten blanket',
-  'lantern fireflies nap','story cocoa blanket','snowglobe penguin bunny','cocoa story nap',
-  'bunny fireflies lantern','blanket nap stretch','letter airmail pinwheel','water fish kite',
+  'lantern fireflies blanket','story cocoa blanket','snowglobe penguin bunny','cocoa story blanket',
+  'bunny fireflies lantern','blanket story stretch','letter airmail pinwheel','water fish kite',
   'pinwheel kite giggle','yarn sundae giggle','sundae letter airmail','sketch letter airmail'
  ],
  elf:[
@@ -32,13 +32,13 @@ const skits={
  chunky:[
   'tilt beaming','cheeks fishhug','hello tilt','duck beaming',
   'cross-tilt musicbox','cross-cheeks music','accordion cross-beaming',
-  'knees-tilt kitten','knees-cheeks doze','snowjar knees-beaming',
+  'knees-tilt kitten','knees-cheeks pillow','snowjar knees-beaming',
   'hello duck bubble','monkey jack bounce','robot static pout','fishhug heart',
   'juggle yoyo rainbow','peek bubble hello','lie bounce fishhug','monkey robot peek',
   'musicbox music accordion','arcade burger star','capsule magic comet','plane fish melon',
   'donut accordion musicbox','music star magic','plane comet snowjar','book kitten pillow',
-  'lantern ghost shy','frog cocoa doze','snowman snowjar kitten','dino shell book','pillow doze',
-  'frog lantern snowjar','kitten pillow doze'
+  'lantern ghost shy','frog cocoa book','snowman snowjar kitten','dino shell book','pillow knees-beaming',
+  'frog lantern snowjar','kitten pillow knees-beaming'
  ]
 };
 // Give every signature its own entrance and exit on its native pose.
@@ -59,6 +59,11 @@ const free={enabled:true,age:0,wait:4500,active:null,index:0,next:null,stop:fals
             recent:[],poses:[],dealt:[],notice:'',release:false};
 let edgePin=false,hoverSeat=false,edgeOrigin='stand';
 try{free.enabled=localStorage.getItem(enabledKey)!=='off'}catch{}
+const quietBeats=new Set(['blanket','story','book','lantern','sit-lantern','fireflies','pillow','cocoa']);
+const brightBeats=new Set(['sketch','airmail','plane','bubble','card-bubble','water','bloom']);
+function dailyFavorites(hour,scene){
+ return hour>=22||hour<6||scene==='night'?quietBeats:brightBeats
+}
 function planBeat(){
  const candidates=[...(name==='chunky'?[]:skits.both),...skits[name]].map(s=>s.split(' '));
  const usable=candidates.filter(q=>q.every(id=>clips[id]?.kind==='action'&&!clips[id].air&&
@@ -66,9 +71,11 @@ function planBeat(){
  if(!usable.length)return null;
  if(!free.dealt.length&&free.age>=3500&&selectedPose===skin.home&&!edgePin&&clips.tilt&&clips.beaming)return ['tilt','beaming'];
  const last=free.recent, tail=last[last.length-1];
+ const favorites=dailyFavorites(new Date().getHours(),stage.dataset.scene);
  const grade=a=>{
    const pos=clips[a[0]].from;
    let score=Math.random()*4;
+   if(a.some(id=>favorites.has(id)))score+=1.25;
    if(a.some(id=>clips[id].group==='专属互动')&&!last.slice(-4).some(id=>clips[id]?.group==='专属互动'))score+=1.65;
    if(!edgePin){
       if(free.poses.at(-1)===pos)score-=5;
@@ -85,18 +92,18 @@ function planBeat(){
  return usable.map(a=>[grade(a),a]).sort((a,b)=>b[0]-a[0])[0][1]
 }
 function lifeBlocked(){
- return !!(game||tour||reel||autoplay||costume||drag||document.hidden||stage.dataset.scene==='grid');
+ return !!(visits.active||tour||reel||autoplay||costume||drag||document.hidden||stage.dataset.scene==='grid');
 }
 function describeLife(){
  if(!cur)return;
  markMood();
  const running=free.enabled, a=free.active;
  lifeButton.setAttribute('aria-pressed',String(running));
- lifeButton.title=running?'关闭自由活动，保留手动播放':'自动衔接动作和姿势，不会自行换装或巡游';
+ lifeButton.title=running?'鼠标靠近会偷看，闲下来会打盹。点此关闭自由活动。':'自动衔接动作和姿势，不会自行换装或巡游';
  const blocked=lifeBlocked();
- newBeat.disabled=!!(game||tour||reel||autoplay||costume||drag||stage.dataset.scene==='grid');
+ newBeat.disabled=!!(tour||reel||autoplay||costume||drag||stage.dataset.scene==='grid');
  let note='',long='',later='';
- if(blocked)note=stage.dataset.scene==='grid'?'透明底 · 手动看动作':game?'小游戏进行中':drag?'拖到舞台边缘松手':costume?'正在换装':autoplay?'按筛选顺序轮播':'正在连播';
+ if(blocked)note=visits.active?visits.line:stage.dataset.scene==='grid'?'透明底 · 手动看动作':drag?'拖到舞台边缘松手':costume?'正在换装':autoplay?'按筛选顺序轮播':'正在连播';
  else if(free.wanted)note='这段结束后换一组';
  else if(paused)note='已暂停';
  else if(a){
@@ -142,7 +149,7 @@ function beginBeat(){
  playBeat();return true
 }
 function beatBoundary(){
- if(lifeBlocked())return false;
+ if(lifeBlocked()||quiet.focused)return false;
  if(free.stop||free.active&&!free.enabled){
     let target=to();restLife();request(target,true);return true
  }
@@ -157,7 +164,7 @@ function beatBoundary(){
  return false
 }
 function lifeTick(dt){
- if(!free.enabled||lifeBlocked()||paused||clicks||free.active||free.stop||returnPose||queue.length)return;
+ if(!free.enabled||quiet.focused||lifeBlocked()||paused||clicks||free.active||free.stop||returnPose||queue.length)return;
  free.age+=dt;
  if(free.age>=free.wait-600&&!free.next){
     free.next=planBeat();if(free.next)getImage(free.next[0])
@@ -178,6 +185,7 @@ function lifeTick(dt){
  beginBeat()
 }
 function setLiving(on){
+ if(!on)quiet.wake();
  free.enabled=on;try{localStorage.setItem(enabledKey,on?'on':'off')}catch{}
  if(!on){
     const active=!!free.active;restLife();free.stop=active
@@ -203,7 +211,7 @@ function paintSeat(){
  let cue=hoverSeat&&drag?.moved;
  const help=cue&&stage.dataset.scene!=='grid'&&!!clips.ledge;
  seatHint.hidden=!help;
- const shown=!game&&!!clips.ledge&&stage.dataset.scene!=='grid'&&(p>0||help);
+ const shown=!!clips.ledge&&stage.dataset.scene!=='grid'&&(p>0||help);
  const u=help?1:Math.max(0,Math.min(1,(p-.07)/.6));
  const radius=Math.round(63*(1-Math.pow(1-u,3)));
  const x=160+shift,y=24+height+120+Math.round(12*(1-u));
@@ -211,21 +219,24 @@ function paintSeat(){
  if(stamp===drawnSill)return;
  drawnSill=stamp;sill.hidden=!shown||radius<3;stage.classList.toggle('onSill',!sill.hidden);
  board.clearRect(0,0,320,208);if(sill.hidden)return;
+ drawSill(board,x-radius,y,radius*2,help)
+}
+function drawSill(brush,L,Y,W,help=false){
  const night=stage.dataset.scene==='night',elf=name==='elf';
  const ink='#302341',edge=elf?'#15634f':brandNew(name)?palette(name)[3]:'#654774',main=elf?'#3fbd93':brandNew(name)?palette(name)[1]:night?'#af79bb':'#e59ab0';
- const glint=elf?'#cfffd6':'#ffefca';let L=x-radius,W=radius*2,Y=y;
- const r=(a,b,w,h,color)=>{if(w>0&&h>0){board.fillStyle=color;board.fillRect(Math.round(a),Math.round(b),w,h)}};
- board.globalAlpha=help?.72:1;
+ const glint=elf?'#cfffd6':'#ffefca';
+ const r=(a,b,w,h,color)=>{if(w>0&&h>0){brush.fillStyle=color;brush.fillRect(Math.round(a),Math.round(b),w,h)}};
+ brush.globalAlpha=help?.72:1;
  r(L+4,Y+4,W-8,9,ink); r(L+5,Y+6,W-10,6,edge);
  r(L,Y,W,9,ink);r(L+1,Y-1,W-2,1,ink);r(L+1,Y+1,W-2,6,main);
  r(L+2,Y+1,W-4,2,glint);r(L+1,Y+6,W-2,1,edge);
- if(radius>30)for(let side of [-1,1]){
-   let xx=x+side*(radius-8);
+ if(W>60)for(let side of [-1,1]){
+   const xx=side<0?L+8:L+W-8;
    r(xx-2,Y+4,5,1,ink);r(xx-1,Y+3,3,3,ink);r(xx,Y+4,1,1,'#ffdc6f');
    r(xx-1,Y+9,3,2,'#f9c774');
  }
  if(help)for(let j=L+3;j<L+W-5;j+=7)r(j,Y-4,4,2,'#fffde2');
- board.globalAlpha=1;
+ brush.globalAlpha=1;
 }
 
 // One set of controls maps to a different arm drawing for each pose.
@@ -239,12 +250,12 @@ function markMood(){
        button.querySelector('img').src=swatch?.moodPic||swatch?.thumb||ASSETS[name+'/'+skin.home].face;
        button.dataset.costume=name
     }
-    button.disabled=!!(game||costume||drag||!clips[moodPrefix[selectedPose]+key]);
+    button.disabled=!!(costume||drag||!clips[moodPrefix[selectedPose]+key]);
     button.setAttribute('aria-pressed',String(goal===moodPrefix[selectedPose]+key))
  }
 }
 function playMood(key){
- if(!cur||costume||drag||game)return;
+ if(!cur||costume||drag)return;
  const id=moodPrefix[selectedPose]+key,source=clips[cur.id];
  if(!clips[id])return;
  let arrival=0;

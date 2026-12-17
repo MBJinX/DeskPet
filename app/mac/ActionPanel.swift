@@ -5,13 +5,13 @@ import QuartzCore
 struct PanelSnapshot: Equatable {
     var look, pose: String
     var changingTo: String?
-    var paused, hidden, flying: Bool
+    var paused, hidden, fullscreen, flying: Bool
     var size: Int
     var options: PetOptions
 }
 
 enum PanelCommand {
-    case play(String), look(String), size(Int), options(PetOptions)
+    case play(String), look(String), visit(String), size(Int), options(PetOptions)
     case pause, hide, recover, land, quit
 }
 
@@ -445,6 +445,38 @@ private struct DeskPetControls: View {
             model.change { $0[keyPath: path] = value }
         })).toggleStyle(.checkbox)
     }
+    private var inviteHelp: String? {
+        if state.hidden { return "先显示桌宠，就能邀请朋友了。" }
+        if state.paused { return "继续播放后就能邀请朋友了。" }
+        if state.changingTo != nil { return "等换装结束再邀请朋友。" }
+        if state.fullscreen { return "退出全屏后就能邀请朋友了。" }
+        if prefs.passThrough { return "先在桌宠设置中关闭鼠标穿透。" }
+        return nil
+    }
+    private var visits: some View {
+        box {
+            HStack {
+                heading("请朋友来")
+                Spacer()
+                flag("偶尔有朋友串门", \.visitorsEnabled).disabled(!prefs.automatic)
+            }
+            HStack(spacing: 8) {
+                ForEach(model.library.index.looks.filter { $0 != state.look }, id: \.self) { look in
+                    if let friend = model.library.index.skins[look] {
+                        Button { model.choose(.visit(look)) } label: {
+                            VStack(spacing: 3) {
+                                image(friend.home, look: look, size: 54)
+                                Text(friend.label).font(.system(size: 12)).lineLimit(1).minimumScaleFactor(0.8)
+                            }.frame(maxWidth: .infinity).padding(.vertical, 8)
+                        }.buttonStyle(TileStyle(selected: false)).help("邀请" + friend.label + "来串门")
+                    }
+                }
+            }.disabled(inviteHelp != nil).opacity(inviteHelp == nil ? 1 : 0.5)
+            hint(inviteHelp ?? (prefs.automatic && prefs.visitorsEnabled
+                ? "点头像就能邀请朋友。平时每隔约 20～40 分钟，会有一位朋友来玩十秒。"
+                : "自动串门已关闭。点头像仍可邀请朋友一起玩十秒。"))
+        }
+    }
     private var life: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
@@ -461,6 +493,8 @@ private struct DeskPetControls: View {
                     hint(prefs.automatic ? prefs.pace.timing + "     ·     " +
                         (prefs.autoPose ? prefs.pace.poseTiming : "保持当前姿势") : "已关闭，角色会保持当前姿势。")
                 }
+                visits
+                hint("鼠标在身边停一停，她会偷看一眼，久没理她会打盹。卡片坐时邀请朋友，就能一起晃脚丫。")
                 box {
                     heading("自由活动")
                     LazyVGrid(columns: halves, spacing: 15) {

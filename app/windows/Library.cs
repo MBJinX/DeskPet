@@ -29,7 +29,7 @@ namespace PixelJinx {
             readonly Options opt;
             internal readonly Window View;
             readonly TextBox search;
-            readonly ComboBox poses;
+            readonly ComboBox poses,visitors;
             readonly UniformGrid cards;
             readonly Dictionary<string,BitmapSource> previews=new Dictionary<string,BitmapSource>();
             readonly List<string> visible=new List<string>();
@@ -42,7 +42,7 @@ namespace PixelJinx {
             string group;
             int page;
             bool loading;
-            string[] poseKeys;
+            string[] poseKeys,visitorKeys;
             static readonly Brush Soft=new SolidColorBrush(Color.FromRgb(107,101,132));
 
             T Find<T>(string id) where T:FrameworkElement{return (T)View.FindName(id);}
@@ -63,21 +63,22 @@ namespace PixelJinx {
                 View.MaxWidth=SystemParameters.WorkArea.Width;
                 View.Topmost=opt.Top;
                 View.PreviewMouseMove+=delegate{Touch();};
-                View.PreviewMouseDown+=delegate{Touch();};
-                View.PreviewMouseWheel+=delegate{Touch();};
+                View.PreviewMouseDown+=delegate{Touch();pet.quiet.Touch(pet.clock.ElapsedMilliseconds);};
+                View.PreviewMouseWheel+=delegate{Touch();pet.quiet.Touch(pet.clock.ElapsedMilliseconds);};
                 View.Activated+=delegate{deactivated=false;Touch();};
                 View.Deactivated+=delegate{deactivated=true;};
                 View.Closed+=delegate{dismissTimer.Stop();};
                 dismissTimer.Interval=TimeSpan.FromMilliseconds(250);
                 dismissTimer.Tick+=delegate{Poll();};
                 View.PreviewKeyDown+=(s,e)=>{
-                    Touch();
-                    if(e.Key==System.Windows.Input.Key.Escape&&!poses.IsDropDownOpen){
+                    Touch();pet.quiet.Touch(pet.clock.ElapsedMilliseconds);
+                    if(e.Key==System.Windows.Input.Key.Escape&&!poses.IsDropDownOpen&&!visitors.IsDropDownOpen){
                         e.Handled=true;View.Close();
                     }
                 };
                 search=Find<TextBox>("Search");
                 poses=Find<ComboBox>("PoseFilter");
+                visitors=Find<ComboBox>("Visitor");
                 cards=Find<UniformGrid>("Cards");
                 Find<CheckBox>("Pin").Click+=delegate{Touch();Poll();};
                 Find<Button>("SetPose").Click+=delegate{
@@ -121,6 +122,20 @@ namespace PixelJinx {
                 Toggle("Auto",opt.Auto,v=>opt.Auto=v,true);
                 Toggle("AutoPose",opt.AutoPose,v=>opt.AutoPose=v,true);
                 Toggle("AutoLook",opt.AutoLook,v=>opt.AutoLook=v);
+                Toggle("Visits",opt.Visits,v=>{opt.Visits=v;if(!v)pet.StopVisit();});
+                Find<Button>("Invite").Click+=delegate{
+                    int index=visitors.SelectedIndex;
+                    string guest=index>0?visitorKeys[index-1]:"";
+                    var hint=Find<TextBlock>("VisitHint");
+                    if(!pet.RequestVisit(guest)){
+                        hint.Text=pet.manualHidden?"请先让角色显示在桌面上。":
+                            pet.paused?"请先继续播放动作。":opt.Pass?"请先关闭鼠标穿透。":
+                            pet.costume!=null?"等换装完成后再邀请朋友吧。":"请退出全屏，并在角色一侧留出空位。";
+                        return;
+                    }
+                    if(Find<CheckBox>("Pin").IsChecked!=true)View.Close();
+                    else hint.Text="等手上的动作结束，朋友就来了。";
+                };
                 Toggle("AutoTour",opt.AutoTour,v=>opt.AutoTour=v);
                 Toggle("Roam",opt.Roam,v=>opt.Roam=v);
                 for(int i=0;i<IdleScenes.Levels.Length;i++){
@@ -141,8 +156,10 @@ namespace PixelJinx {
                 Toggle("Top",opt.Top,v=>{
                     View.Topmost=pet.Topmost=opt.Top=v;
                     if(pet.glow!=null)pet.glow.Topmost=v;
+                    if(pet.visitorLayer!=null)pet.visitorLayer.Topmost=v;
+                    if(pet.bubbles!=null)pet.bubbles.Topmost=v;
                 });
-                Toggle("Pass",opt.Pass,v=>{opt.Pass=v;Desktop.PetStyle(pet.window,v);});
+                Toggle("Pass",opt.Pass,v=>{pet.StopEffects();opt.Pass=v;Desktop.PetStyle(pet.window,v);});
                 Find<Button>("Recover").Click+=delegate{pet.Recover();RefreshSettings();};
                 Reload();
             }
@@ -182,7 +199,7 @@ namespace PixelJinx {
             void Poll(){
                 bool pin=Find<CheckBox>("Pin").IsChecked==true;
                 long elapsed=pet.wall.ElapsedMilliseconds-lastActivity;
-                if(ShouldClose(pin,deactivated,poses.IsDropDownOpen,elapsed)){View.Close();return;}
+                if(ShouldClose(pin,deactivated,poses.IsDropDownOpen||visitors.IsDropDownOpen,elapsed)){View.Close();return;}
                 Find<TextBlock>("Dismiss").Text=pin?"按 Esc 关闭":
                     "无操作 "+Math.Max(1,InactiveSeconds-elapsed/1000)+" 秒后收起";
                 Find<Button>("StopRide").Visibility=pet.C.Flies?Visibility.Visible:Visibility.Collapsed;
@@ -248,6 +265,19 @@ namespace PixelJinx {
                 Find<Image>("Portrait").Source=Preview(skin.clips[skin.home]);
                 poseKeys=skin.Poses().ToArray();
                 loading=true;
+                visitors.Items.Clear();visitors.Items.Add("随机朋友");
+                visitorKeys=pet.book.Looks().Where(k=>k!=opt.Look).ToArray();
+                foreach(string key in visitorKeys){
+                    var model=pet.book.skins[key];
+                    var line=new StackPanel{Orientation=Orientation.Horizontal};
+                    var image=new Image{Source=Preview(model.clips[model.home]),Width=30,Height=30};
+                    RenderOptions.SetBitmapScalingMode(image,BitmapScalingMode.NearestNeighbor);
+                    line.Children.Add(image);
+                    line.Children.Add(new TextBlock{Text=model.label,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(6,0,0,0)});
+                    AutomationProperties.SetName(line,model.label);
+                    visitors.Items.Add(line);
+                }
+                visitors.SelectedIndex=0;
                 poses.Items.Clear();poses.Items.Add("全部姿势");
                 foreach(var id in poseKeys)poses.Items.Add(Catalog.PoseName(skin,id));
                 ClearFilters();
@@ -272,6 +302,10 @@ namespace PixelJinx {
                 Find<CheckBox>("AutoTour").IsEnabled=pet.skin.TourLabel()!=null;
                 Find<UniformGrid>("Paces").IsEnabled=opt.Auto;
                 Find<Border>("Behavior").IsEnabled=opt.Auto;
+                Find<CheckBox>("Visits").IsEnabled=opt.Auto;
+                Find<TextBlock>("VisitHint").Text=opt.Auto?
+                    "光标停在身旁，她会偷看一眼，闲久了会小睡。选卡片坐再请朋友来，两人会一起晃脚。":
+                    "朋友只在受邀时来玩。选卡片坐或坐上窗沿，就能一起晃脚。";
                 Find<Border>("Allow").IsEnabled=opt.Auto;
                 int i=opt.Pace;
                 var s=IdleScenes.Seconds;

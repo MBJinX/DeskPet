@@ -44,6 +44,13 @@ struct PetOptions: Codable, Equatable {
     var perchEnabled = true
     var chimesOn = false
     var passThrough = false
+    // An absent value in a pre-visits file means on. Keep all the user's
+    // other saved settings, including favourites and muted categories.
+    private var allowVisits: Bool?
+    var visitorsEnabled: Bool {
+        get { allowVisits ?? true }
+        set { allowVisits = newValue }
+    }
 
     static func load(_ defaults: UserDefaults, automatic: Bool) -> Self {
         if let data = defaults.data(forKey: "deskPetOptions23"),
@@ -150,15 +157,17 @@ struct IdleSchedule {
         if poseAt != 0 { poseAt += interval }
         lookAt += interval
     }
-    private mutating func pick(_ ids: [String]) -> String? {
+    private mutating func pick(_ ids: [String], preferred: Set<String> = []) -> String? {
         let unused = ids.filter { !recent.contains($0) }
-        guard let id = (unused.isEmpty ? ids : unused).randomElement() else { return nil }
+        let pool = unused.isEmpty ? ids : unused
+        guard let id = pool.filter(preferred.contains).randomElement() ?? pool.randomElement() else { return nil }
         recent.append(id)
         if recent.count > 4 { recent.removeFirst() }
         return id
     }
     mutating func next(at t: Double, skin: Skin, pose: String, options: PetOptions,
                        onWindow: Bool, attached: Bool, otherLooks: [String],
+                       hour: @autoclosure () -> Int = Calendar.current.component(.hour, from: Date()),
                        roll: (Int) -> Bool = { Int.random(in: 0..<$0) == 0 }) -> Cue? {
         guard options.automatic else { return nil }
         if options.autoPose && t >= poseAt {
@@ -183,9 +192,16 @@ struct IdleSchedule {
         }
         let candidates = skin.choices(.ambient, at: pose).filter { id in
             let group = skin.category(id)
-            return group != .move && !options.muted.contains(group)
+            return group != .move && !options.muted.contains(group) && !QuietMoments.sleeps.contains(id)
         }
-        return pick(candidates).map(Cue.action)
+        var preferred = Set<String>()
+        if roll(3) {
+            preferred = (6..<22).contains(hour())
+                ? ["sketch", "airmail", "plane", "bubble", "sit-bubble", "card-bubble", "water"]
+                : ["blanket", "story", "book", "card-magic",
+                   "lantern", "sit-lantern", "fireflies"]
+        }
+        return pick(candidates, preferred: preferred).map(Cue.action)
     }
 }
 
@@ -230,4 +246,144 @@ func auditActivity(_ skin: Skin, key: String) throws {
         let loaded = try JSONDecoder().decode(PetOptions.self, from: JSONEncoder().encode(prefs))
         guard loaded == prefs else { throw PetError("偏好保存失败") }
     }
+    var routine = IdleSchedule()
+    var options = PetOptions()
+    options.autoPose = false
+    func ordinary(_ hour: Int, _ pose: String) -> String? {
+        routine.actionAt = 0
+        let cue = routine.next(at: 1, skin: skin, pose: pose, options: options, onWindow: pose == "ledge",
+                               attached: pose == "ledge", otherLooks: [], hour: hour, roll: { $0 == 3 })
+        if case .action(let id) = cue { return id }
+        return nil
+    }
+    guard ordinary(6, "ledge") == "card-bubble",
+          let late = ordinary(22, "ledge"), late != "card-doze",
+          let first = ordinary(12, "side"), let second = ordinary(12, "side"),
+          Set([first, second]) == ["water", "airmail"],
+          ["blanket", "story", "book", "lantern", "sit-lantern", "fireflies"]
+            .contains(ordinary(5, "knees") ?? "") else {
+        throw PetError("昼夜动作选择或最近去重错误 " + key)
+    }
+    options.muted = Set(Category.allCases)
+    guard ordinary(12, "side") == nil && ordinary(23, "ledge") == nil else {
+        throw PetError("昼夜动作忽略屏蔽设置 " + key)
+    }
+}
+
+// A glance uses its own film clock and leaves the resting pose in Playback.
+struct Glance {
+    static let duration = 1.40
+    let started: TimeInterval
+    let left: Bool
+
+    func frame(at t: TimeInterval) -> Int? {
+        let elapsed = t-started
+        guard elapsed >= 0, elapsed < Self.duration else { return nil }
+        return (left ? 0 : 16) + min(15, Int(elapsed * 16 / Self.duration))
+    }
+}
+
+struct QuietMoments {
+    static let sleeps = ["nap", "doze", "card-doze"]
+    var napAt: TimeInterval
+    private var nextLook: TimeInterval = 0
+    private var outside = false
+    private var entered: TimeInterval?
+    private var previousCursor: CGPoint?
+
+    init(at t: TimeInterval) { napAt = t + 180 }
+
+    mutating func suspendLook() {
+        outside = false
+        entered = nil
+        previousCursor = nil
+    }
+
+    mutating func touched(at t: TimeInterval) {
+        napAt = t + 180
+        suspendLook()
+    }
+
+    mutating func resume(after dt: TimeInterval) {
+        napAt += dt
+        nextLook += dt
+        suspendLook()
+    }
+
+    mutating func watch(_ cursor: CGPoint, near host: CGRect, at t: TimeInterval) -> Glance? {
+        defer { previousCursor = cursor }
+        let d = hypot(cursor.x-host.midX, cursor.y-host.midY)
+        let radius = max(90, host.width * 0.95)
+        if d > radius {
+            if d > radius + 9 { outside = true }
+            entered = nil
+        } else if outside {
+            outside = false
+            // Do not react to a stationary cursor when its window moves.
+            if cursor != previousCursor && t >= nextLook { entered = t }
+        } else if let since = entered, t >= since + 0.35 {
+            entered = nil
+            nextLook = t + 25
+            return Glance(started: t, left: cursor.x < host.midX)
+        }
+        return nil
+    }
+
+    mutating func nap(at t: TimeInterval, skin: Skin, pose: String, options: PetOptions) -> String? {
+        guard t >= napAt, options.automatic, !options.passThrough, !options.muted.contains(.daily),
+              options.autoPose || pose == "ledge" || pose == "knees" else { return nil }
+        let candidates = Self.sleeps.filter { key in
+            guard let clip = skin.clips[key], clip.kind == .action else { return false }
+            return clip.from == (pose == "ledge" ? "ledge" : "knees") && !options.muted.contains(skin.category(key))
+        }
+        guard let key = candidates.randomElement() else { return nil }
+        napAt = t + .random(in: 480...720)
+        return key
+    }
+}
+
+func auditQuietMoments(_ library: Library) throws {
+    let host = CGRect(x: -100, y: 30, width: 160, height: 160)
+    let left = CGPoint(x: -122, y: 110), right = CGPoint(x: 90, y: 110)
+    let far = CGPoint(x: 220, y: 110)
+    var clock = QuietMoments(at: 0)
+    func watch(_ p: CGPoint, _ t: Double) -> Glance? { clock.watch(p, near: host, at: t) }
+    guard watch(left,0) == nil, watch(left,1) == nil, watch(far,2) == nil,
+          watch(left,3) == nil, watch(left,3.34) == nil, let first = watch(left,3.36),
+          first.frame(at: 3.36) == 0, first.frame(at: 4.74) == 15, first.frame(at: 4.77) == nil,
+          watch(far,5) == nil, watch(right,6) == nil, watch(right,7) == nil,
+          watch(right,31) == nil, watch(far,32) == nil, watch(right,33) == nil,
+          let second = watch(right,33.36), second.frame(at: 33.36) == 16, second.frame(at: 34.75) == 31,
+          watch(right,80) == nil else { throw PetError("目光停留、方向或冷却间隔错误") }
+    var count = 0
+    for look in library.index.looks {
+        let skin = library.index.skins[look]!
+        for pose in skin.poses {
+            try autoreleasepool {
+                let sheet = try library.glance(look, pose: pose)
+                for frame in 0..<32 { try sheet.verify(frame, file: look + "-" + pose) }
+            }
+            clock.touched(at: 10)
+            var prefs = PetOptions()
+            func nap(_ t: Double) -> String? { clock.nap(at: t, skin: skin, pose: pose, options: prefs) }
+            prefs.automatic = false
+            guard nap(190) == nil else { throw PetError("手动模式不应小睡") }
+            prefs.automatic = true
+            prefs.muted.insert(.daily)
+            guard nap(190) == nil else { throw PetError("小睡忽略日常生活屏蔽") }
+            prefs.muted = []
+            prefs.autoPose = false
+            if pose != "ledge" && pose != "knees" && nap(190) != nil { throw PetError("小睡忽略姿势锁定") }
+            prefs.autoPose = true
+            guard nap(189.9) == nil, let key = nap(190), (key == "card-doze") == (pose == "ledge"),
+                  (480...720).contains(clock.napAt-190), nap(191) == nil else { throw PetError("小睡间隔错误") }
+            var play = Playback(skin, fps: library.index.fps, at: 190, pose: pose)
+            play.startAmbient(key, at: 190)
+            guard play.playingAmbient && play.rest == pose else { throw PetError("小睡转场错误") }
+            while play.advance(at: 220) {}
+            guard play.step.key == pose && !play.playingAmbient else { throw PetError("小睡未恢复姿势") }
+            count += 1
+        }
+    }
+    print("Quiet OK  \(count) pairs of glances, dwell, cooldown and idle naps")
 }

@@ -30,6 +30,7 @@ venv/
 
 # Rebuildable application files. Desktop downloads live in GitHub Releases.
 /app/atlas/
+/app/glances/
 /app/keys/
 /app/webp/
 /app/wide/

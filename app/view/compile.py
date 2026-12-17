@@ -28,17 +28,21 @@ def pic(data):
     return f'data:image/{typ};base64,'+base64.b64encode(raw).decode()
 
 
-def race_assets():
-    from acrobat import runner
-    from playmates import racer
-    data={}
-    for skin in ('classic','elf'):
-        car=Image.new('RGBA',(540,200))
-        hops=Image.new('RGBA',(1600,960))
-        for i in range(36):car.paste(racer(skin,i),((i%9)*60,i//9*50))
-        for i in range(60):hops.paste(runner(skin,i),((i%10)*160,(i//10)*160))
-        data[skin]={'car':pic(car),'actions':pic(hops)}
-    return js(data)
+def visits():
+    room=ROOT/'visits'
+    rules=json.loads((room/'visits.json').read_text('utf8'))
+    icons={key:pic(room/(key+'.png')) for key in rules['icons']}
+    return ((HERE/'visits.js').read_text('utf8')+'\n'+(HERE/'visits-ui.js').read_text('utf8')) \
+        .replace('@@VISIT_SCENES@@',js(rules['scenes'])).replace('@@VISIT_ICONS@@',js(icons))
+
+
+def quiet(data):
+    room=ROOT/'glances'
+    atlases={f'{look}-{pose}':pic(room/f'{look}-{pose}.png')
+             for look,skin in data['skins'].items()
+             for pose,c in skin['clips'].items() if c['kind']=='pose'}
+    script=(HERE/'quiet.js').read_text('utf8')+'\n'+(HERE/'quiet-ui.js').read_text('utf8')
+    return script.replace('@@GLANCES@@',js(atlases))
 
 
 def wishes(data):
@@ -121,7 +125,7 @@ def page(data,images,destination):
     d.ellipse((0,0,79,7),'#c48191')
     template=(HERE/'player.html').read_text('utf8')
     sounds=[base64.b64encode((HERE/'sfx'/('swirl%d.wav'%i)).read_bytes()).decode() for i in range(3)]
-    for k,sub in [('LINGER',(HERE/'linger.js').read_text('utf8')),('DAILY',(HERE/'daily.js').read_text('utf8')),('FLIGHT',(HERE/'flight.js').read_text('utf8')),('WISHES',wishes(data)),('CHIMES',js(sounds)),('ARCADE',(HERE/'arcade.js').read_text('utf8')+'\n'+(HERE/'race.js').read_text('utf8')),('RACE_ASSETS',race_assets()),('HEART',pic(icon)),('STAR',pic(star)),('SHADOW',pic(shadow)),('NIGHT',pic(HERE/'night.png')),('DAY',pic(HERE/'day.png')),('DATA',js(data)),('ASSETS',js(images))]:
+    for k,sub in [('LINGER',(HERE/'linger.js').read_text('utf8')),('DAILY',(HERE/'daily.js').read_text('utf8')),('FLIGHT',(HERE/'flight.js').read_text('utf8')),('WISHES',wishes(data)),('CHIMES',js(sounds)),('VISITS',visits()),('QUIET',quiet(data)),('VISIT_CSS',(HERE/'visits.css').read_text('utf8')),('HEART',pic(icon)),('STAR',pic(star)),('SHADOW',pic(shadow)),('NIGHT',pic(HERE/'night.png')),('DAY',pic(HERE/'day.png')),('DATA',js(data)),('ASSETS',js(images))]:
         template=template.replace('@@'+k+'@@',sub)
     destination.write_text(template,'utf8')
     print(destination,destination.stat().st_size,'bytes,',sum('pack' in r for r in images.values()),'motion packs')

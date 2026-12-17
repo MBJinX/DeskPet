@@ -184,6 +184,18 @@
             <TextBlock x:Name="Timing" Margin="0,8,0,0" Style="{StaticResource Hint}"/>
           </StackPanel>
         </Border>
+        <Border Style="{StaticResource Box}">
+          <StackPanel>
+            <DockPanel>
+              <CheckBox x:Name="Visits" Content="偶尔有朋友串门" FontWeight="SemiBold"/>
+              <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <ComboBox x:Name="Visitor" AutomationProperties.Name="来访的朋友" Width="178" Height="38" VerticalContentAlignment="Center"/>
+                <Button x:Name="Invite" Content="请朋友来" Width="106" Margin="10,0,0,0" Background="#6047C9" BorderBrush="#6047C9" Foreground="White"/>
+              </StackPanel>
+            </DockPanel>
+            <TextBlock x:Name="VisitHint" Style="{StaticResource Hint}" Margin="0,6,0,0"/>
+          </StackPanel>
+        </Border>
         <Border Style="{StaticResource Box}" x:Name="Behavior">
           <StackPanel>
             <TextBlock Text="自由活动" Style="{StaticResource Heading}"/>

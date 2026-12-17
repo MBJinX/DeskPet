@@ -2,12 +2,8 @@ import AppKit
 import QuartzCore
 import ImageIO
 
-@MainActor
-private final class PetView: NSView {
-    var mirroredCel = false { didSet { if oldValue != mirroredCel { needsDisplay = true } } }
-    var shelfWidth = 0 { didSet { if oldValue != shelfWidth { needsDisplay = true } } }
-    var shelf: Bool { shelfWidth > 0 }
-    var look = "" { didSet { if oldValue != look { needsDisplay = true } } }
+struct PetShelf {
+    let look: String
     private var trim: (stripe: Int, face: Int, edge: Int, glint: Int) {
         switch look {
         case "elf": return (0xffce57,0x257277,0x164450,0xb8fff0)
@@ -19,18 +15,12 @@ private final class PetView: NSView {
         default: return (0x7bf8ff,0x554c88,0x3a315e,0xaea6ff)
         }
     }
-    weak var owner: Pet?
-    var cel: CGImage? { didSet { needsDisplay = true } }
-    override var isOpaque: Bool { false }
-    override func draw(_ dirtyRect: NSRect) {
-        guard let g = NSGraphicsContext.current?.cgContext else { return }
-        g.clear(bounds)
-        g.setShouldAntialias(false)
-        g.interpolationQuality = .none
-        if shelf {
+    func draw(in bounds: CGRect, width shelfWidth: Int, context g: CGContext) {
+        if shelfWidth > 0 {
             // The short platform is behind the seat, not part of the hit
             // mask. The transparent space around the boots remains usable.
             g.saveGState()
+            g.translateBy(x: bounds.minX, y: bounds.minY)
             g.scaleBy(x: bounds.width/160, y: bounds.height/160)
             func pixels(_ x: Int, _ y: Int, _ w: Int, _ h: Int, _ rgb: Int) {
                 g.setFillColor(red: CGFloat(rgb >> 16)/255, green: CGFloat((rgb >> 8) & 255)/255,
@@ -64,6 +54,24 @@ private final class PetView: NSView {
             }
             g.restoreGState()
         }
+    }
+}
+
+@MainActor
+private final class PetView: NSView {
+    var mirroredCel = false { didSet { if oldValue != mirroredCel { needsDisplay = true } } }
+    var shelfWidth = 0 { didSet { if oldValue != shelfWidth { needsDisplay = true } } }
+    var shelf: Bool { shelfWidth > 0 }
+    var look = "" { didSet { if oldValue != look { needsDisplay = true } } }
+    weak var owner: Pet?
+    var cel: CGImage? { didSet { needsDisplay = true } }
+    override var isOpaque: Bool { false }
+    override func draw(_ dirtyRect: NSRect) {
+        guard let g = NSGraphicsContext.current?.cgContext else { return }
+        g.clear(bounds)
+        g.setShouldAntialias(false)
+        g.interpolationQuality = .none
+        if shelf { PetShelf(look: look).draw(in: bounds, width: shelfWidth, context: g) }
         g.setBlendMode(shelf ? .normal : .copy)
         if mirroredCel { g.translateBy(x:bounds.width,y:0);g.scaleBy(x:-1,y:1) }
         if let cel = cel { g.draw(cel, in: bounds) }
@@ -247,8 +255,15 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var controls: ActionPanel?
     private var fullscreen = false
     private var fullscreenTimer: Timer?
-    private var concealed: Bool { hidden || fullscreen }
+    private var concealed: Bool { hidden || (options.hideFullscreen && fullscreen) }
     private var idle = IdleSchedule()
+    private var moments = QuietMoments(at: CACurrentMediaTime())
+    private var glance: Glance?
+    private let book: VisitBook
+    private var visits = VisitSchedule(at: CACurrentMediaTime())
+    private var visit: VisitScene?
+    private let visitLayer = VisitLayer()
+    private var bubbles = SoapBubbles()
     private lazy var chimes: [NSSound] = (0...2).compactMap { n in
         guard let url = Bundle.main.url(forResource: "swirl" + String(n), withExtension: "wav")
             else { return nil }
@@ -265,6 +280,7 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let lights = LightView()
     private let trail = NSPanel(contentRect:.zero,styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
     private var flying = false
+    private var landing = false
     private var walkAnchor = CGPoint.zero
     private var walkLimits = CGRect.zero
     private let testing: Bool
@@ -305,6 +321,7 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let skin = library.index.skins[name]!
         self.name = name
         self.library = library
+        self.book = try VisitBook(library)
         let initial = Playback(skin, fps: library.index.fps, at: CACurrentMediaTime(),
                                pose:saved?.look == name ? saved?.pose : nil)
         self.play = initial
@@ -338,6 +355,7 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         trail.contentView=lights;lights.wantsLayer=true
         if testing {trail.alphaValue=0}
         sprite.owner = self
+        visitLayer.onPop = { [weak self] id in self?.popBubble(id) }
         sprite.wantsLayer = true
         sprite.layer?.magnificationFilter = .nearest
         sprite.layer?.minificationFilter = .nearest
@@ -371,6 +389,9 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidChangeScreenParameters(_ notification: Notification) {
         guard pointer == nil else { return }
+        stopGlance()
+        endVisit()
+        visitLayer.dismiss()
         endFlight()
         bringOnscreen()
         renewPerch()
@@ -383,6 +404,7 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     func applicationWillTerminate(_ notification: Notification) {
         savePosition()
+        visitLayer.dismiss()
         fullscreenTimer?.invalidate()
         controls?.close()
         timer?.invalidate()
@@ -413,6 +435,7 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         delayAmbient()
     }
     private func resetPosition() {
+        endVisit()
         endFlight()
         unseat()
         guard let rect = homeScreen?.visibleFrame else { return }
@@ -424,6 +447,7 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         resetWalk(at: now)
     }
     private func resize(_ value: CGFloat) {
+        endVisit()
         endFlight()
         let r = panel.frame
         let new = NSRect(x: round(r.midX - value / 2), y: round(r.minY + (size - value) * 7 / cellSize),
@@ -452,10 +476,15 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func adjustClock() {
         let t = CACurrentMediaTime()
         if concealed || manualPause {
+            stopGlance()
+            endVisit()
+            visitLayer.dismiss()
             if pausedAt == nil { pausedAt = t }
         } else if let since = pausedAt {
             play.started += t - since
             idle.resume(after: t - since)
+            moments.resume(after: t - since)
+            visits.due += t - since
             pausedAt = nil
             delayAmbient()
         }
@@ -475,21 +504,19 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         fullscreenTimer?.invalidate()
         fullscreenTimer = nil
         guard !testing else { return }
-        if options.hideFullscreen {
-            let timer = Timer(timeInterval: 0.8, target: self, selector: #selector(checkFullscreen),
-                              userInfo: nil, repeats: true)
-            timer.tolerance = 0.15
-            RunLoop.main.add(timer, forMode: .common)
-            fullscreenTimer = timer
-        }
+        let timer = Timer(timeInterval: 0.8, target: self, selector: #selector(checkFullscreen),
+                          userInfo: nil, repeats: true)
+        timer.tolerance = 0.15
+        RunLoop.main.add(timer, forMode: .common)
+        fullscreenTimer = timer
         checkFullscreen()
     }
     @objc private func checkFullscreen() {
-        guard !testing, !options.hideFullscreen || (pointer == nil && !hidden) else { return }
+        guard !testing, pointer == nil, !hidden else { return }
         // Match the foreground app's window geometry on the pet's display.
         // Window titles and screen pixels are not needed.
         var covered = false
-        if options.hideFullscreen, let main = homeScreen, let screen = closestScreen(to: panel.frame.center),
+        if let main = homeScreen, let screen = closestScreen(to: panel.frame.center),
            let front = NSWorkspace.shared.frontmostApplication, front.processIdentifier != getpid(),
            let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
                                                  kCGNullWindowID) as? [[String:Any]] {
@@ -500,9 +527,14 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 return win.frame.contains(screen.frame.insetBy(dx: 1, dy: 1))
             }
         }
-        if fullscreen != covered { fullscreen = covered; syncVisibility() }
+        if fullscreen != covered {
+            fullscreen = covered
+            if covered { stopGlance(); endVisit(); visitLayer.dismiss() }
+            if options.hideFullscreen { syncVisibility() } else { updateControls() }
+        }
     }
     private func recover() {
+        touched()
         options.passThrough = false
         fullscreen = false
         show(true)
@@ -521,8 +553,16 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         beginStep(at: t)
     }
     private func ambient(at t: TimeInterval) {
-        guard options.automatic, !manualPause, !concealed, !menuVisible, pointer == nil, clickTimer == nil,
-              t >= idle.actionAt || (options.autoPose && t >= idle.poseAt), play.clip.kind == .pose else { return }
+        guard options.automatic, visit == nil, glance == nil, !manualPause, !concealed, !menuVisible,
+              pointer == nil, clickTimer == nil, play.clip.kind == .pose else { return }
+        if canReceiveFriend && controls == nil,
+           let nap = moments.nap(at: t, skin: play.skin, pose: play.rest, options: options) {
+            play.startAmbient(nap, at: t)
+            idle.reschedule(t, options.pace)
+            beginStep(at: t)
+            return
+        }
+        guard t >= idle.actionAt || (options.autoPose && t >= idle.poseAt) else { return }
         let others = controls == nil && options.autoLook ? library.index.looks.filter { $0 != name } : []
         let pinned = perch != nil && perch?.edge != .shelf
         guard let cue = idle.next(at: t, skin: play.skin, pose: play.rest, options: options,
@@ -538,6 +578,10 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func beginStep(at t: TimeInterval) {
+        glance = nil
+        if landing && play.clip.kind == .pose { landing = false }
+        bubbles = SoapBubbles()
+        visitLayer.dismiss()
         do { sheet = try library.open(play.clip) }
         catch {
             timer?.invalidate()
@@ -559,6 +603,7 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     private func perform(_ id: String, returningTo pose: String? = nil) {
         guard !play.changing, let clip = play.skin.clips[id] else { return }
+        endVisit()
         if manualPause { manualPause = false; adjustClock() }
         if hidden { show(true) }
         stopAmbient()
@@ -585,6 +630,7 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func switchSkin(_ key: String) {
         guard !play.changing, !play.dragging, pointer == nil, key != name,
               let target = library.index.skins[key] else { return }
+        endVisit()
         cancelClicks()
         if manualPause { manualPause = false; adjustClock() }
         if hidden { show(true) }
@@ -603,6 +649,7 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     private func resetSkin(_ key: String) {
         guard let skin = library.index.skins[key] else { return }
+        endVisit()
         cancelClicks()
         clearPerch()
         name = key
@@ -662,6 +709,10 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else if let p=play.clip.path?[play.frame(at:t)] {
             r.origin.x=round(walkAnchor.x + CGFloat(p[0])*size/cellSize)
             r.origin.y=round(walkAnchor.y - CGFloat(p[1])*size/cellSize)
+            if landing && play.step.key == "parachute" {
+                let progress = min(1,max(0,Double(play.frame(at:t)-42)/98))
+                r.origin.y = round(r.origin.y-(walkAnchor.y-walkLimits.minY)*progress)
+            }
         }
         let pos=r.within(walkLimits)
         if pos != panel.frame.origin {panel.setFrameOrigin(pos)}
@@ -707,7 +758,9 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func refresh() {
         let t = now
         followWindow(at: CACurrentMediaTime())
-        if !manualPause {
+        let cursor = NSEvent.mouseLocation
+        if !testing { watchCursor(cursor, at: t) }
+        if !manualPause && !concealed && visit == nil && glance == nil {
             while true {
                 moveAlongPath(t)
                 if play.travel != .zero { moveWalk(to: play.walkProgress(at: t)) }
@@ -722,10 +775,17 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 beginStep(at: t)
             }
             render(at: t)
-            ambient(at: t)
+            if options.automatic && options.visitorsEnabled && t >= visits.due && controls == nil && play.clip.kind == .pose {
+                startVisit(at: t)
+            }
+            if visit == nil {
+                ambient(at: t)
+                renderBubbles(at: t)
+            }
         }
+        if let visit { renderVisit(visit, at: t) }
         if pointer == nil {
-            let p = localPoint(NSEvent.mouseLocation)
+            let p = localPoint(cursor)
             let tx=Int(floor(p.x))
             let through = testing || options.passThrough || currentCell < 0 || !sheet.hits(currentCell, x: sprite.mirroredCel ? library.index.size-1-tx : tx, y: Int(floor(p.y)))
             if panel.ignoresMouseEvents != through { panel.ignoresMouseEvents = through }
@@ -739,6 +799,8 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     fileprivate func press(_ event: NSEvent) {
         guard !play.changing else { return }
+        touched()
+        endVisit()
         // A press during the still pose must not drop her hands before
         // the click counter can distinguish a cheek tap from a double tap.
         if play.clip.smileLink == nil || event.modifierFlags.contains(.shift) { stopAmbient() }
@@ -776,6 +838,7 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     fileprivate func release(_ event: NSEvent) {
         guard let track = pointer else { return }
+        touched()
         pointer = nil
         if track.moved {
             finishDrag(at: NSEvent.mouseLocation, restore: track.restore)
@@ -799,11 +862,12 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         taps = 0
     }
 
-    private func updateShelf(_ frame: Int) {
-        let c = play.clip
+    private func updateShelf(_ frame: Int, step: Step? = nil) {
+        let key = step?.key ?? play.step.key
+        let c = step.flatMap { play.skin.clips[$0.key] } ?? play.clip
         var width = 0
         if (perch == nil || perch?.edge == .shelf) && pointer?.moved != true {
-            if play.step.key == "on-edge" {
+            if key == "on-edge" {
                 // Playback.frame already maps the reverse transition.
                 width = min(53, max(0, (frame-15)*3))
             } else if c.from == "ledge" && c.to == "ledge" {
@@ -825,6 +889,7 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     private func unseat() {
         guard let current = perch else { return }
+        endVisit()
         clearPerch()
         stopAmbient()
         if !play.changing { settle(play.skin.freePose(current.restore)) }
@@ -846,7 +911,16 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let lookup = lookup { live = lookup(number) }
         else if let screen = homeScreen { live = WindowEdge.live(number, primaryTop: screen.frame.maxY) }
         else { live = nil }
-        guard let live = live, live.number == number, live.layer == 0 else { unseat(); return }
+        guard let live = live, live.number == number, live.layer == 0 else {
+            endVisit()
+            if !manualPause && options.perchEnabled && play.skin.clips["parachute"] != nil {
+                clearPerch()
+                stopAmbient()
+                landing = true
+                perform("parachute", returningTo: play.skin.freePose(current.restore))
+            } else { unseat() }
+            return
+        }
         if old == live.frame { return }
         let edge = SeatEdge.window(live.frame, number)
         let center = CGPoint(x: live.frame.minX + current.fraction*live.frame.width, y: live.frame.maxY)
@@ -917,9 +991,12 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     private var panelState: PanelSnapshot {
         PanelSnapshot(look: name, pose: play.rest, changingTo: play.costume?.target,
-                      paused: manualPause, hidden: hidden, flying: flying, size: Int(size.rounded()), options: options)
+                      paused: manualPause, hidden: hidden, fullscreen: fullscreen, flying: flying,
+                      size: Int(size.rounded()), options: options)
     }
     fileprivate func toggleControls() {
+        touched()
+        endVisit()
         cancelClicks()
         if let controls { controls.close(); return }
         guard let screen = closestScreen(to: panel.frame.center) else { return }
@@ -944,7 +1021,12 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     private func apply(_ next: PetOptions) {
         let old = options
+        endVisit()
         options = next
+        if (old.automatic != next.automatic || old.visitorsEnabled != next.visitorsEnabled ||
+            old.passThrough != next.passThrough) && next.automatic && next.visitorsEnabled && !next.passThrough {
+            visits.due = now + .random(in: 300...600)
+        }
         if old.automatic != next.automatic || old.autoPose != next.autoPose || old.pace != next.pace {
             if !next.automatic { stopAmbient() }
             idle.reschedule(now, next.pace)
@@ -959,16 +1041,18 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
             trail.level = panel.level
             controls?.level = panel.level
         }
-        if old.hideFullscreen != next.hideFullscreen { monitorFullscreen() }
+        if old.hideFullscreen != next.hideFullscreen { monitorFullscreen(); syncVisibility() }
         if old.passThrough != next.passThrough { refresh() }
         saveOptions()
     }
     private func handle(_ command: PanelCommand) {
+        touched()
         cancelClicks()
         switch command {
         case .options(let prefs): apply(prefs)
         case .play(let id): perform(id)
         case .look(let id): switchSkin(id)
+        case .visit(let id): startVisit(at: now, requested: id)
         case .size(let side):
             guard Self.sizes.contains(side) else { return }
             resize(CGFloat(side))
@@ -1036,6 +1120,8 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return image
     }
     func menuWillOpen(_ menu: NSMenu) {
+        touched()
+        endVisit()
         cancelClicks()
         menuVisible = true
     }
@@ -1185,6 +1271,7 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     @objc private func choose(_ item: NSMenuItem) {
         guard let value = item.representedObject as? String else { return }
+        touched()
         cancelClicks()
         let command = value.components(separatedBy: "/")
         switch command[0] {
@@ -1321,7 +1408,13 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     return WindowEdge(frame:win.offsetBy(dx:0,dy:area.maxY-top-20),layer:0,number:42)
                 }
                 verify(perch==nil && !play.playingAmbient && play.rest==home,"host closed or too high")
+                if id == "classic" {
+                    verify(landing && play.step.key == "parachute", "parachute after window closed")
+                }
                 finish()
+                if id == "classic" {
+                    verify(!landing && panel.frame.minY == area.minY, "parachute descent to visible bottom")
+                }
             }
             verify(play.rest==home && perch==nil && !sprite.shelf, "free drag restores previous pose")
             panel.setFrameOrigin(CGPoint(x:x,y:area.minY-8))
@@ -1391,6 +1484,7 @@ final class Pet: NSObject, NSApplicationDelegate, NSMenuDelegate {
         checkPerches()
         checkCycle()
         checkActivityAndPanel()
+        checkVisits()
         require(chimes.count == 3 && chimes.allSatisfy { $0.duration > 0.29 && $0.duration < 0.55 }, "costume chimes")
         let rows = library.index.skins.values.reduce(0) { $0 + ($1.clips.count + 5) / 6 } + ((library.index.swaps?.count ?? 0) + 5) / 6
         var gallery: CGContext?
@@ -1728,5 +1822,400 @@ private extension Pet {
         options = PetOptions()
         resetSkin(library.index.looks[0])
         print("UI OK  independent deadlines, seated activity, action panel, search, favorites, settings and playback")
+    }
+}
+
+private extension Pet {
+    func touched() {
+        moments.touched(at: now)
+        stopGlance()
+    }
+
+    func stopGlance() {
+        moments.suspendLook()
+        guard glance != nil else { return }
+        beginStep(at: now)
+    }
+
+    func watchCursor(_ cursor: CGPoint, at t: TimeInterval) {
+        guard canReceiveFriend, options.automatic, !options.muted.contains(.mood), controls == nil,
+              visit == nil, play.clip.kind == .pose, !play.playingAmbient, play.next.isEmpty else {
+            stopGlance()
+            return
+        }
+        if glance == nil, let look = moments.watch(cursor, near: panel.frame, at: t) {
+            guard let eyes = try? library.glance(name, pose: play.rest) else { return }
+            glance = look
+            sheet = eyes
+            currentCell = -1
+        }
+        guard let glance else { return }
+        guard let frame = glance.frame(at: t) else { stopGlance(); return }
+        if frame != currentCell {
+            sprite.cel = sheet.frame(frame)
+            currentCell = frame
+        }
+    }
+
+    var windowSupport: CGRect? {
+        if case let .window(rect, _) = perch?.edge { return rect }
+        return nil
+    }
+
+    var canReceiveFriend: Bool {
+        !manualPause && !hidden && !fullscreen && !options.passThrough && pointer == nil &&
+        !menuVisible && clickTimer == nil && !play.changing && !play.dragging
+    }
+
+    func startVisit(at t: TimeInterval, requested: String? = nil) {
+        guard canReceiveFriend, visit == nil, glance == nil else { return }
+        if let requested {
+            guard requested != name, library.index.skins[requested] != nil else { return }
+            controls?.close()
+            // An explicit invitation can replace an ordinary gesture, just
+            // as a direct action can take priority over an idle gesture.
+            if play.clip.kind != .pose {
+                if flying || play.clip.path != nil || play.clip.light != nil { panel.setFrameOrigin(walkAnchor) }
+                play = Playback(play.skin, fps: library.index.fps, at: t, pose: play.rest)
+                beginStep(at: t)
+            }
+        } else {
+            guard options.automatic, options.visitorsEnabled, t >= visits.due, controls == nil,
+                  play.clip.kind == .pose, play.next.isEmpty, !play.playingAmbient else { return }
+        }
+        guard let area = closestScreen(to: panel.frame.center)?.visibleFrame,
+              let (id, story) = visits.reserve(at: t, host: name, requested: requested,
+                                              looks: library.index.looks, stories: book.stories,
+                                              onSill: play.rest == "ledge"),
+              let guest = library.index.skins[id] else { return }
+        let layout = VisitLayout(host: panel.frame, screen: area, support: windowSupport)
+        do {
+            visit = try VisitScene(story: story, guestID: id, guestSkin: guest, owner: play, at: t, side: layout.side)
+            if let visit { renderVisit(visit, at: t) }
+        } catch { NSLog("无法播放串门动作 %@", error.localizedDescription) }
+    }
+
+    func renderVisit(_ scene: VisitScene, at t: TimeInterval) {
+        let elapsed = t - scene.started
+        guard elapsed >= 0, elapsed < VisitScene.duration, canReceiveFriend,
+              let area = closestScreen(to: panel.frame.center)?.visibleFrame else { endVisit(); return }
+        let layout = VisitLayout(host: panel.frame, screen: area, side: scene.side, support: windowSupport)
+        do {
+            let (step, frame, next) = try scene.sample(scene.host, look: name, at: elapsed, library: library)
+            if sheet !== next || currentCell != frame {
+                sprite.mirroredCel = false
+                updateShelf(frame, step: step)
+                sprite.cel = next.frame(frame)
+                sheet = next
+                currentCell = frame
+            }
+            let drawings = try scene.drawings(at: elapsed, layout: layout, library: library, book: book)
+            visitLayer.show(drawings, in: layout.bounds, on: panel, testing: testing)
+        } catch {
+            NSLog("无法显示来访角色 %@", error.localizedDescription)
+            endVisit()
+        }
+    }
+
+    func endVisit() {
+        guard visit != nil else { return }
+        visit = nil
+        visitLayer.dismiss()
+        idle.reschedule(now, options.pace)
+        beginStep(at: now)
+    }
+
+    var canBlowBubbles: Bool {
+        !concealed && !manualPause && !fullscreen && !options.passThrough && visit == nil &&
+        !play.changing && pointer == nil && !menuVisible && SoapBubbles.gestures.contains(play.step.key)
+    }
+
+    func renderBubbles(at t: TimeInterval) {
+        guard canBlowBubbles, let area = closestScreen(to: panel.frame.center)?.visibleFrame else {
+            visitLayer.dismiss()
+            return
+        }
+        let layout = VisitLayout(host: panel.frame, screen: area)
+        let items = bubbles.drawings(at: (t-play.started)/play.duration, layout: layout, book: book)
+        visitLayer.show(items, in: layout.bounds, on: panel, testing: testing)
+    }
+
+    func popBubble(_ id: Int) {
+        guard canBlowBubbles else { return }
+        touched()
+        let t = now
+        bubbles.pop(id, at: (t-play.started)/play.duration)
+        renderBubbles(at: t)
+    }
+}
+
+private extension Pet {
+    func checkVisits() {
+        func verify(_ ok: Bool, _ label: String) {
+            if !ok { fputs("UI check failed: " + label + "\n", stderr); exit(1) }
+        }
+        func snapshot(_ view: NSView) -> NSBitmapImageRep {
+            view.layoutSubtreeIfNeeded()
+            view.displayIfNeeded()
+            guard let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { exit(1) }
+            view.cacheDisplay(in: view.bounds, to: image)
+            return image
+        }
+        func write(_ rep: NSBitmapImageRep, to file: String) {
+            do {
+                let data = rep.representation(using: .png, properties: [:])
+                verify(data != nil, "visit PNG")
+                try data?.write(to: URL(fileURLWithPath: file))
+            } catch { verify(false, "visit PNG write") }
+        }
+        guard let area = homeScreen?.visibleFrame else { verify(false, "desktop for visits"); return }
+        let origin = CGPoint(x: (area.maxX-190).rounded(), y: (area.midY-80).rounded())
+        options = PetOptions()
+        resetSkin("classic")
+        panel.setFrameOrigin(origin)
+        visits = VisitSchedule(at: now)
+        visits.due = 0
+        options.automatic = false
+        refresh()
+        verify(visit == nil, "manual mode")
+        options.automatic = true
+        options.visitorsEnabled = false
+        refresh()
+        verify(visit == nil, "opt out")
+        options.visitorsEnabled = true
+        options.passThrough = true
+        refresh()
+        verify(visit == nil, "click through")
+        options.passThrough = false
+        menuVisible = true
+        refresh()
+        verify(visit == nil, "menu open")
+        menuVisible = false
+        fullscreen = true
+        refresh()
+        verify(visit == nil, "fullscreen")
+        fullscreen = false
+        pointer = Press(point: origin, origin: origin, local: .zero)
+        refresh()
+        verify(visit == nil, "drag")
+        pointer = nil
+        perform("hello")
+        refresh()
+        verify(visit == nil && play.step.key == "hello", "wait for action")
+        resetSkin("classic")
+        refresh()
+        guard let first = visit else { verify(false, "first automatic visit"); return }
+        verify(first.guestID == "clove" && first.story.id == "moth" && first.side == -1, "first visitor and side")
+        renderVisit(first, at: first.started+4.5)
+        verify(visitLayer.items.count == 1, "no duplicate butterfly before handoff")
+        renderVisit(first, at: first.started+5.7)
+        verify(visitLayer.visible && visitLayer.transparent && visitLayer.items.count >= 2 && compareDisplayedAlpha(),
+               "guest, prop and host hit mask")
+        handle(.pause)
+        verify(visit == nil && !visitLayer.visible && manualPause && panel.frame.origin == origin, "pause cleans visit")
+        handle(.pause)
+        resetSkin("clove")
+        visits = VisitSchedule(at: now)
+        visits.due = 0
+        refresh()
+        verify(visit?.guestID == "classic" && visit?.story.id == "shark", "Clove gets the original")
+        handle(.hide)
+        verify(visit == nil && !visitLayer.visible && hidden, "hide cleans visit")
+        handle(.hide)
+        resetSkin("classic")
+        toggleControls()
+        guard let controls, let view = controls.contentView else { verify(false, "visit controls"); return }
+        controls.model.select(.life)
+        if let file = CommandLine.arguments.dropFirst(4).first { write(snapshot(view), to: file) }
+        controls.model.change { $0.visitorsEnabled = false; $0.automatic = false }
+        controls.model.choose(.visit("elf"))
+        verify(visit?.guestID == "elf" && visit?.story.id == "snow" && self.controls == nil &&
+               !options.visitorsEnabled && !options.automatic, "preview without enabling automatic visits")
+        perform("hello")
+        verify(visit == nil && !visitLayer.visible && play.step.key == "hello", "manual override")
+        options = PetOptions()
+        resetSkin("classic")
+        let shot = CommandLine.arguments.dropFirst(3).first
+        let board = shot == nil ? nil : NSImage(size: NSSize(width: 1440, height: 720))
+        board?.lockFocus()
+        for (i, story) in book.stories.filter({ $0.motion != .still }).enumerated() {
+            let id = story.visitor == "*" ? library.index.looks[1+i%7] : story.visitor
+            let owner = id == "classic" ? "clove" : "classic"
+            resetSkin(owner)
+            let side: CGFloat = i % 2 == 0 ? -1 : 1
+            let point = CGPoint(x: side < 0 ? origin.x : area.minX+30, y: origin.y)
+            panel.setFrameOrigin(point)
+            let base = panel.frame
+            do {
+                let scene = try VisitScene(story: story, guestID: id, guestSkin: library.index.skins[id]!,
+                                           owner: play, at: now, side: side)
+                visit = scene
+                let highlight = story.id == "moth" ? 5.7 : 4.85
+                for t in [0.50,1.50,highlight,8.60,10.10,VisitScene.duration] {
+                    renderVisit(scene, at: scene.started+t)
+                    if t == VisitScene.duration {
+                        verify(visit == nil && !visitLayer.visible && panel.frame == base && play.step.key == play.skin.home,
+                               "return after visit " + story.id)
+                    } else {
+                        verify(name == owner && visitLayer.visible && visitLayer.transparent, "visit layer " + story.id)
+                    }
+                    if t == highlight, board != nil {
+                        let tile = CGRect(x: (i%4)*360, y: (2-i/4)*240, width: 360, height: 240)
+                        NSGraphicsContext.saveGraphicsState()
+                        tile.clip()
+                        NSColor(calibratedWhite: 0.96, alpha: 1).setFill()
+                        tile.fill()
+                        let center = (base.midX+visitLayer.items[0].rect.midX)/2
+                        for surface in [sprite as NSView, visitLayer as NSView] {
+                            let rect = surface.window!.frame.offsetBy(dx: tile.midX-center, dy: tile.minY+24-base.minY)
+                            snapshot(surface).draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1,
+                                                   respectFlipped: false, hints: nil)
+                        }
+                        NSGraphicsContext.restoreGraphicsState()
+                    }
+                }
+            } catch { verify(false, error.localizedDescription) }
+        }
+        board?.unlockFocus()
+        if let shot, let data = board?.tiffRepresentation, let image = NSBitmapImageRep(data: data) {
+            write(image, to: shot)
+        }
+        let quietShot = CommandLine.arguments.dropFirst(5).first
+        let quiet = quietShot == nil ? nil : NSImage(size: NSSize(width: 960, height: 200))
+        quiet?.lockFocus()
+        if quiet != nil {
+            NSColor(calibratedWhite: 0.96, alpha: 1).setFill()
+            CGRect(x: 0, y: 0, width: 960, height: 200).fill()
+        }
+        func capture(_ x: CGFloat) {
+            guard quiet != nil else { return }
+            snapshot(sprite).draw(in: CGRect(x:x, y:20, width:size, height:size), from:.zero,
+                                  operation:.sourceOver, fraction:1, respectFlipped:false, hints:nil)
+        }
+        resetSkin("classic")
+        let t = now
+        moments = QuietMoments(at: t)
+        let frame = panel.frame
+        let far = CGPoint(x: frame.minX-250, y: frame.midY)
+        let left = CGPoint(x: frame.minX-20, y: frame.midY)
+        let right = CGPoint(x: frame.maxX+20, y: frame.midY)
+        watchCursor(left, at: t)
+        watchCursor(left, at: t+1)
+        verify(glance == nil, "no glance at startup")
+        watchCursor(far, at: t+2)
+        watchCursor(left, at: t+3)
+        watchCursor(left, at: t+3.36)
+        watchCursor(left, at: t+4.08)
+        verify(glance?.left == true && currentCell == 8 && compareDisplayedAlpha(), "left glance")
+        capture(20)
+        watchCursor(left, at: t+5)
+        verify(glance == nil && panel.frame == frame && play.step.key == "stand" && compareDisplayedAlpha(),
+               "glance return")
+        watchCursor(far, at: t+30)
+        watchCursor(right, at: t+31)
+        watchCursor(right, at: t+31.36)
+        watchCursor(right, at: t+32.08)
+        verify(glance?.left == false && currentCell == 24 && compareDisplayedAlpha(), "right glance")
+        capture(200)
+        handle(.play("hello"))
+        verify(glance == nil && play.step.key == "hello", "glance yields to manual action")
+        resetSkin("classic")
+        moments = QuietMoments(at: now-181)
+        refresh()
+        verify(play.playingAmbient && play.rest == "stand" && play.next.contains(Step(key:"nap")),
+               "sleep transition from stand")
+        for _ in 0..<5 where play.step.key != "nap" {
+            play.started = now-play.duration-0.01
+            refresh()
+        }
+        verify(play.step.key == "nap", "arrival at nap")
+        play.started = now-play.duration*0.55
+        refresh()
+        capture(380)
+        handle(.play("hello"))
+        verify(!play.playingAmbient && moments.napAt > now+179, "manual wake and nap timer")
+        resetSkin("classic")
+        visits = VisitSchedule(at: now)
+        play = Playback(play.skin, fps: library.index.fps, at: now, pose: "ledge")
+        beginStep(at: now)
+        visits.due = 0
+        refresh()
+        guard let meeting = visit else { verify(false, "automatic sill visit"); return }
+        renderVisit(meeting, at: meeting.started+5.63)
+        verify(meeting.story.id == "sill" && sprite.shelf && visitLayer.items.first?.shelf != nil &&
+               visitLayer.transparent && compareDisplayedAlpha(), "two shelves and shared glance")
+        if quiet != nil {
+            let center = (panel.frame.midX+visitLayer.items[0].rect.midX)/2
+            for surface in [sprite as NSView, visitLayer as NSView] {
+                let box = surface.window!.frame.offsetBy(dx: 750-center, dy: 20-panel.frame.minY)
+                snapshot(surface).draw(in: box, from: .zero, operation: .sourceOver, fraction: 1,
+                                       respectFlipped: false, hints: nil)
+            }
+        }
+        quiet?.unlockFocus()
+        if let quietShot, let data = quiet?.tiffRepresentation, let image = NSBitmapImageRep(data:data) {
+            write(image, to: quietShot)
+        }
+        endVisit()
+        resetSkin("classic")
+        handle(.visit("clove"))
+        verify(visit?.story.id == "moth", "sitting does not consume the first butterfly")
+        endVisit()
+        print("UI OK  glance in both directions, naps, wake, seated guests and first story")
+        // A visit must leave a live anchor intact while the supporting
+        // window moves, and yield immediately to the parachute on closure.
+        resetSkin("classic")
+        let support = WindowEdge(frame: CGRect(x: area.midX-180, y: area.midY-140, width: 360, height: 140),
+                                 layer: 0, number: 42)
+        panel.setFrameOrigin(CGPoint(x: area.midX-80, y: area.midY-40))
+        finishDrag(at: panel.frame.center, restore: nil, simulated: [support])
+        for _ in 0..<6 where play.clip.kind != .pose {
+            play.started = now-play.duration-0.01
+            refresh()
+        }
+        let anchor = panel.frame
+        handle(.visit("clove"))
+        if let scene = visit {
+            renderVisit(scene, at: scene.started+4.5)
+            let seat = visitLayer.items[0]
+            verify(scene.story.id == "sill" && seat.shelf == nil &&
+                   abs(seat.rect.minY+seat.rect.height/4-support.frame.maxY) <= 1 &&
+                   support.frame.minX < seat.rect.midX && seat.rect.midX < support.frame.maxX, "shared window ledge")
+            let moved = WindowEdge(frame: support.frame.offsetBy(dx: 10, dy: 20), layer: 0, number: 42)
+            followWindow(at: nextWindowCheck) { _ in moved }
+            renderVisit(scene, at: scene.started+5.75)
+            verify(panel.frame == anchor.offsetBy(dx: 10, dy: 20) &&
+                   visitLayer.items[0].rect == seat.rect.offsetBy(dx: 10, dy: 20), "both follow during visit")
+            renderVisit(scene, at: scene.started+11)
+            verify(play.step.key == "ledge" && perch?.edge == .window(moved.frame,42) &&
+                   panel.frame == anchor.offsetBy(dx: 10, dy: 20), "live anchor survived visit")
+        } else { verify(false, "window visit") }
+        handle(.visit("star"))
+        followWindow(at: nextWindowCheck) { _ in nil }
+        verify(visit == nil && !visitLayer.visible && landing && play.step.key == "parachute", "close during visit")
+        for id in library.index.looks {
+            resetSkin(id)
+            let gesture = play.skin.clips["bubble"]!
+            play = Playback(play.skin, fps: library.index.fps, at: now, pose: gesture.from)
+            perform("bubble")
+            play.started = now-play.duration*0.60
+            refresh()
+            let targets = visitLayer.items.filter { $0.bubble != nil }
+            verify(targets.count == 3 && visitLayer.hitBubble(at: panel.frame.origin) == nil, "bubble bounds")
+            for target in targets {
+                guard let key = visitLayer.hitBubble(at: target.rect.center) else { verify(false, "bubble center"); return }
+                popBubble(key)
+                verify(!visitLayer.items.contains { $0.bubble == key }, "popped once")
+            }
+            changeOption(\.passThrough)
+            verify(!visitLayer.visible && visitLayer.transparent && play.step.key == "bubble", "bubbles pass through")
+            changeOption(\.passThrough)
+        }
+        options = PetOptions()
+        visits = VisitSchedule(at: now)
+        moments = QuietMoments(at: now)
+        resetSkin("classic")
+        resetPosition()
+        print("UI OK  all 13 visits, previews, blockers, live window, parachute, bubbles and cleanup")
     }
 }

@@ -204,6 +204,50 @@ namespace PixelJinx {
         }
     }
 
+    // A glance needs a real entry from outside, not just a cursor parked
+    // over the pet when it starts, moves, resumes, or finishes an action.
+    sealed class QuietTime {
+        bool outside;
+        long entered=-1,lookStart=-1,nextLook;
+        int direction;
+        public bool Looking {get{return lookStart>=0;}}
+        public long NapAt {get;private set;}
+        public QuietTime(){Touch(0);}
+        public void Touch(long ms){NapAt=ms+180000;}
+        public void Slept(long ms,Random dice){NapAt=ms+dice.Next(480000,720001);}
+        public void ResetLook(){outside=false;entered=lookStart=-1;}
+        public static string Sheet(string skin,string pose){return "glances/"+skin+"-"+pose+".png";}
+        public static int Frame(long age,int side){
+            if(age<0||age>=1400)return -1;
+            return (side>0?16:0)+(int)(age*16/1400);
+        }
+        public int Observe(long ms,int dx,int dy,int size){
+            if(Looking){
+                int frame=Frame(ms-lookStart,direction);
+                if(frame<0)ResetLook();
+                return frame;
+            }
+            if((long)dx*dx+(long)dy*dy>(long)size*size){
+                outside=true;entered=-1;return -1;
+            }
+            if(!outside)return -1;
+            if(ms<nextLook){outside=false;return -1;}
+            if(entered<0)entered=ms;
+            if(ms-entered<350)return -1;
+            outside=false;entered=-1;lookStart=ms;nextLook=ms+25000;
+            direction=dx<0?-1:1;
+            return Frame(0,direction);
+        }
+        public static bool IsNap(string id){return id=="nap"||id=="doze"||id=="card-doze";}
+        public static string Nap(Skin skin,string pose,Options opt){
+            if(!opt.Auto||opt.Muted.Contains("daily"))return null;
+            string id=pose=="ledge"?"card-doze":skin.Seated?"doze":"nap";
+            Clip action;
+            if(!skin.clips.TryGetValue(id,out action)||(!opt.AutoPose&&action.from!=pose))return null;
+            return id;
+        }
+    }
+
     sealed class IdleScenes {
         readonly Random dice;
         readonly Queue<string> recent=new Queue<string>();
@@ -233,6 +277,13 @@ namespace PixelJinx {
             if(seats.Length>0)return seats[dice.Next(seats.Length)];
             return skin.CanPerch?"ledge":null;
         }
+        static readonly string[] Evening={"blanket","story","book",
+            "lantern","sit-lantern","cocoa","fireflies","card-magic"};
+        static readonly string[] Daytime={"sketch","airmail","plane","bubble","sit-bubble",
+            "card-bubble","water","kite","pinwheel"};
+        internal static bool Preferred(string id,int hour){
+            return (hour>=22||hour<6?Evening:Daytime).Contains(id);
+        }
         public string Activity(Skin skin,string pose,Options opt,bool attached){
             if(pose==skin.home&&!attached){
                 if(opt.AutoTour&&skin.TourLabel()!=null&&dice.Next(10)==0)return "ride";
@@ -241,11 +292,17 @@ namespace PixelJinx {
                     if(walks.Length>0)return Pick(walks);
                 }
             }
-            return Pick(skin.Choices(pose,Choice.Ambient).Where(id=>{
+            var allowed=skin.Choices(pose,Choice.Ambient).Where(id=>{
                 var c=skin.clips[id];
                 string category=Catalog.Category(skin,id);
-                return category!="move"&&!opt.Muted.Contains(category)&&c.to==pose&&c.light==null;
-            }).ToArray());
+                return category!="move"&&!QuietTime.IsNap(id)&&!opt.Muted.Contains(category)&&c.to==pose&&c.light==null;
+            }).ToArray();
+            if(dice.Next(3)==0){
+                int hour=DateTime.Now.Hour;
+                var preferred=allowed.Where(id=>Preferred(id,hour)&&!recent.Contains(id)).ToArray();
+                if(preferred.Length!=0)return Pick(preferred);
+            }
+            return Pick(allowed);
         }
     }
 
@@ -259,6 +316,7 @@ namespace PixelJinx {
     sealed class Perch {
         public IntPtr Host;
         public int Offset,CenterX,CenterY,MinLeft,MaxLeft;
+        public int Space(int left,int side){return side>0?MaxLeft-left:left-MinLeft;}
         public bool Floor {get{return Host==IntPtr.Zero;}}
         public string Restore;
         public static int Tolerance(int size){return Math.Max(14,size*26/160);}
